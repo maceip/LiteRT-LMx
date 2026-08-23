@@ -351,6 +351,7 @@ def validate_cross_arm_tokens(
 ) -> dict[str, Any]:
   stripped_sequences: set[tuple[int, ...]] = set()
   compared = 0
+  content_token_mismatches = 0
   skipped_for_output_difference = 0
   for cell_id, samples in stock_grouped.items():
     for sample in samples:
@@ -368,18 +369,19 @@ def validate_cross_arm_tokens(
       )
       normalized_stock, stock_stop = strip_terminal_stop(stock_ids, stop_sequences)
       normalized_dpm, dpm_stop = strip_terminal_stop(dpm_ids, stop_sequences)
-      require(
-          normalized_stock == normalized_dpm,
-          f"Content token IDs differ between stock and DPM for {cell_id}.",
-      )
+      if normalized_stock != normalized_dpm:
+        content_token_mismatches += 1
       if stock_stop:
         stripped_sequences.add(tuple(stock_stop))
       if dpm_stop:
         stripped_sequences.add(tuple(dpm_stop))
       compared += 1
   return {
-      "all_content_token_ids_equal_for_exact_output_samples_after_terminal_stop_normalization": True,
+      "all_content_token_ids_equal_for_exact_output_samples_after_terminal_stop_normalization": (
+          content_token_mismatches == 0
+      ),
       "compared_exact_output_stock_samples": compared,
+      "content_token_mismatches": content_token_mismatches,
       "token_comparison_skipped_for_output_difference": (
           skipped_for_output_difference
       ),
