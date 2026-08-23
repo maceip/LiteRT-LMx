@@ -72,9 +72,11 @@ class TokenData {
 // processed tokens are maintained.
 class ProcessedTokens {
  public:
-  // Complete token history for an exact session handoff. Pending token IDs
-  // remain separate because they have not yet been consumed by the model.
-  // Embedding-bearing pending tokens are intentionally not representable.
+  // Token-ID history with the processed/pending distinction preserved.
+  // Pending embeddings are intentionally not represented: ExportSnapshot()
+  // rejects them for transport, while ExportTokenIdSnapshot() permits
+  // read-only history inspection without pretending the result is a complete
+  // restorable session state.
   struct Snapshot {
     std::vector<std::vector<int>> processed_token_ids;
     std::vector<int> pending_token_ids;
@@ -163,6 +165,12 @@ class ProcessedTokens {
   // state and pending embeddings fail closed instead of being discarded.
   absl::StatusOr<Snapshot> ExportSnapshot() const;
 
+  // Exports only the token-ID history for read-only execution witnesses.
+  // Embedding-bearing pending tokens are permitted because their ID is still
+  // authoritative token history; callers must not use this snapshot for
+  // session handoff or restoration.
+  absl::StatusOr<Snapshot> ExportTokenIdSnapshot() const;
+
   // Validates the live history without allocating a snapshot. This is the
   // capability gate for state that cannot be represented by Snapshot, such as
   // pending token embeddings.
@@ -186,6 +194,10 @@ class ProcessedTokens {
   static absl::StatusOr<ProcessedTokens> FromSnapshot(const Snapshot& snapshot);
 
  private:
+  // Validates the token-history shape independently of whether all live state
+  // is representable by the session-handoff codec.
+  absl::Status ValidateTokenHistorySupport() const;
+
   int GetStep() const;
   bool HasPendingInputToken() const;
   std::vector<std::shared_ptr<TokenData>> GetPendingInputToken() const;

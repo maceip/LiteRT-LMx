@@ -173,6 +173,12 @@ void ProcessedTokens::InvalidatePendingInputToken() {
 absl::StatusOr<ProcessedTokens::Snapshot> ProcessedTokens::ExportSnapshot()
     const {
   ABSL_RETURN_IF_ERROR(ValidateSessionHandoffSupport());
+  return ExportTokenIdSnapshot();
+}
+
+absl::StatusOr<ProcessedTokens::Snapshot>
+ProcessedTokens::ExportTokenIdSnapshot() const {
+  ABSL_RETURN_IF_ERROR(ValidateTokenHistorySupport());
   Snapshot snapshot;
   snapshot.processed_token_ids.reserve(tokens_.size());
   if (tokens_[0].pending_input_token != nullptr) {
@@ -187,7 +193,7 @@ absl::StatusOr<ProcessedTokens::Snapshot> ProcessedTokens::ExportSnapshot()
   return snapshot;
 }
 
-absl::Status ProcessedTokens::ValidateSessionHandoffSupport() const {
+absl::Status ProcessedTokens::ValidateTokenHistorySupport() const {
   if (tokens_.empty()) {
     return absl::InternalError("ProcessedTokens has no token candidates.");
   }
@@ -208,19 +214,25 @@ absl::Status ProcessedTokens::ValidateSessionHandoffSupport() const {
       return absl::FailedPreconditionError(
           "Processed token candidates disagree about pending-token state.");
     }
-    if (has_pending) {
-      if (!tokens.pending_input_token->embedding().empty() ||
-          !tokens.pending_input_token->per_layer_embedding().empty()) {
-        return absl::UnimplementedError(
-            "Session handoff does not support pending token embeddings.");
-      }
+  }
+  return absl::OkStatus();
+}
+
+absl::Status ProcessedTokens::ValidateSessionHandoffSupport() const {
+  ABSL_RETURN_IF_ERROR(ValidateTokenHistorySupport());
+  for (const Tokens& tokens : tokens_) {
+    if (tokens.pending_input_token != nullptr &&
+        (!tokens.pending_input_token->embedding().empty() ||
+         !tokens.pending_input_token->per_layer_embedding().empty())) {
+      return absl::UnimplementedError(
+          "Session handoff does not support pending token embeddings.");
     }
   }
   return absl::OkStatus();
 }
 
 absl::Status ProcessedTokens::ValidateTokenIds(int vocabulary_size) const {
-  ABSL_RETURN_IF_ERROR(ValidateSessionHandoffSupport());
+  ABSL_RETURN_IF_ERROR(ValidateTokenHistorySupport());
   if (vocabulary_size <= 0) {
     return absl::FailedPreconditionError(
         "Loaded decode vocabulary must be positive.");

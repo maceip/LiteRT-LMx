@@ -1736,6 +1736,8 @@ CanonicalWinnerDPMAgentRuntime::GetCapabilities() const {
       .stage = DPMCapabilityStage::kAgentDecision,
       .replay_mode = DPMReplayMode::kCanonicalWinnerReplay,
       .runtime_identity = runtime_identity_,
+      .deterministic_cpu_token_selection =
+          inference_runtime_->HasDeterministicCpuTokenSelection(),
       .max_output_tokens = kMaximumDPMGenerationTokens,
   };
   ABSL_RETURN_IF_ERROR(ValidateDPMStageCapabilities(capabilities));
@@ -2218,6 +2220,7 @@ ExactRegenerationDPMAgentRuntime::GetCapabilities() const {
       .stage = DPMCapabilityStage::kAgentDecision,
       .replay_mode = DPMReplayMode::kExactRegeneration,
       .runtime_identity = derived_profile_.session_identity,
+      .deterministic_cpu_token_selection = true,
       .exact_profile = derived_profile_,
       .exact_profile_admission_record_id = current_admission_record_id,
       .max_output_tokens = exact_executor_->GetMaxOutputTokens(),

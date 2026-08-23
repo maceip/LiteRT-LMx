@@ -1296,6 +1296,23 @@ absl::StatusOr<DPMCapabilities> DPMEngine::GetCapabilities() const {
           .available = true,
       },
       DPMGuaranteeAvailability{
+          .guarantee = DPMGuarantee::kDeterministicStructuredMemory,
+          .available = capabilities.projection.deterministic_structured_memory,
+          .unavailable_reason =
+              capabilities.projection.deterministic_structured_memory
+                  ? ""
+                  : "projection_does_not_provide_deterministic_structured_memory",
+      },
+      DPMGuaranteeAvailability{
+          .guarantee = DPMGuarantee::kDeterministicCpuTokenSelection,
+          .available =
+              capabilities.agent.deterministic_cpu_token_selection,
+          .unavailable_reason =
+              capabilities.agent.deterministic_cpu_token_selection
+                  ? ""
+                  : "agent_does_not_provide_deterministic_cpu_token_selection",
+      },
+      DPMGuaranteeAvailability{
           .guarantee = DPMGuarantee::kCanonicalWinnerReplay,
           .available = !exact_mode,
           .unavailable_reason =

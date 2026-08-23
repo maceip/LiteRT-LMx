@@ -362,10 +362,30 @@ absl::StatusOr<const DPMTurnReceipt*> FindReceipt(
   return &*response.turn_receipt;
 }
 
+absl::StatusOr<const DPMGuaranteeAvailability*> FindGuarantee(
+    const DPMCapabilities& capabilities, DPMGuarantee guarantee) {
+  const DPMGuaranteeAvailability* found = nullptr;
+  for (const DPMGuaranteeAvailability& candidate :
+       capabilities.guarantees) {
+    if (candidate.guarantee != guarantee) continue;
+    if (found != nullptr) {
+      return absl::DataLossError(
+          "DPM capabilities reported one guarantee more than once.");
+    }
+    found = &candidate;
+  }
+  if (found == nullptr) {
+    return absl::DataLossError(
+        "DPM capabilities omitted a required product guarantee.");
+  }
+  return found;
+}
+
 absl::Status PrintResult(const DPMTurnResult& result,
                          const DPMLogSnapshot& snapshot,
                          const std::filesystem::path& storage_root,
                          bool operation_was_committed, bool engine_was_loaded,
+                         const DPMCapabilities* capabilities,
                          std::optional<Hash256> implementation_hash,
                          absl::string_view runtime_identity_assurance) {
   ABSL_ASSIGN_OR_RETURN(const DPMTurnReceipt* receipt,
@@ -434,6 +454,72 @@ absl::Status PrintResult(const DPMTurnResult& result,
   execution["agent_transcript_sha256"] = receipt->agent_transcript_hash.ToHex();
   output["execution"] = std::move(execution);
 
+  nlohmann::ordered_json product = nlohmann::ordered_json::object();
+  product["ordinary_litertlm_model"] = {
+      {"supported", true},
+      {"opened_read_only_this_invocation", engine_was_loaded},
+      {"model_modification_required", false},
+      {"model_repackaging_required", false},
+      {"dpm_model_metadata_required", false},
+      {"verified_model_sha256",
+       receipt->agent_session_identity.model_artifact_hash.ToHex()},
+  };
+  product["durable_log_recovery"] = {
+      {"available", true},
+      {"model_required", false},
+  };
+  product["fresh_session_full_prefill_fallback"] = {
+      {"available", true},
+      {"required_when_capsule_restore_is_unavailable", true},
+  };
+  product["runtime_capabilities_observed_this_invocation"] =
+      capabilities != nullptr;
+  if (capabilities != nullptr) {
+    ABSL_ASSIGN_OR_RETURN(
+        const DPMGuaranteeAvailability* structured_memory,
+        FindGuarantee(*capabilities,
+                      DPMGuarantee::kDeterministicStructuredMemory));
+    ABSL_ASSIGN_OR_RETURN(
+        const DPMGuaranteeAvailability* cpu_token_selection,
+        FindGuarantee(*capabilities,
+                      DPMGuarantee::kDeterministicCpuTokenSelection));
+    ABSL_ASSIGN_OR_RETURN(
+        const DPMGuaranteeAvailability* capsule_restore,
+        FindGuarantee(*capabilities, DPMGuarantee::kCapsuleRestore));
+    product["deterministic_structured_memory"] = {
+        {"available", structured_memory->available},
+        {"required_for_ordinary_dpm", true},
+        {"unavailable_reason", structured_memory->unavailable_reason},
+    };
+    product["deterministic_cpu_token_selection"] = {
+        {"available", cpu_token_selection->available},
+        {"required_for_ordinary_dpm", false},
+        {"unavailable_reason", cpu_token_selection->unavailable_reason},
+    };
+    product["capsule_restore"] = {
+        {"available", capsule_restore->available},
+        {"required_for_ordinary_dpm", false},
+        {"unavailable_reason", capsule_restore->unavailable_reason},
+    };
+  } else {
+    product["deterministic_structured_memory"] = {
+        {"available", nullptr},
+        {"required_for_ordinary_dpm", true},
+        {"unavailable_reason", "not_observed_recovery_only"},
+    };
+    product["deterministic_cpu_token_selection"] = {
+        {"available", nullptr},
+        {"required_for_ordinary_dpm", false},
+        {"unavailable_reason", "not_observed_recovery_only"},
+    };
+    product["capsule_restore"] = {
+        {"available", nullptr},
+        {"required_for_ordinary_dpm", false},
+        {"unavailable_reason", "not_observed_recovery_only"},
+    };
+  }
+  output["product_capabilities"] = std::move(product);
+
   output["claim"] = {
       {"structured_memory",
        "byte-deterministic for identical canonical log bytes, reducer "
@@ -496,7 +582,8 @@ absl::Status MainHelper(int argc, char** argv) {
     ABSL_ASSIGN_OR_RETURN(DPMLogSnapshot final_snapshot, log->Snapshot());
     return PrintResult(result, final_snapshot, storage_root,
                        /*operation_was_committed=*/true,
-                       /*engine_was_loaded=*/false, std::nullopt,
+                       /*engine_was_loaded=*/false,
+                       /*capabilities=*/nullptr, std::nullopt,
                        "not-observed-recovery-only");
   }
 
@@ -589,7 +676,17 @@ absl::Status MainHelper(int argc, char** argv) {
       DPMEngineConfig{.max_decision_tokens = max_output_tokens});
   // This is intentionally before the CLI's typed-fact convenience append.
   // Unsupported model/runtime settings therefore leave no durable input tail.
-  ABSL_RETURN_IF_ERROR(dpm_engine.GetCapabilities().status());
+  ABSL_ASSIGN_OR_RETURN(DPMCapabilities capabilities,
+                        dpm_engine.GetCapabilities());
+  ABSL_ASSIGN_OR_RETURN(
+      const DPMGuaranteeAvailability* structured_memory,
+      FindGuarantee(capabilities,
+                    DPMGuarantee::kDeterministicStructuredMemory));
+  if (!structured_memory->available) {
+    return absl::FailedPreconditionError(absl::StrCat(
+        "This DPM product path requires deterministic structured memory: ",
+        structured_memory->unavailable_reason));
+  }
 
   ABSL_ASSIGN_OR_RETURN(DPMLogSnapshot before, log->Snapshot());
   const bool operation_was_committed =
@@ -616,7 +713,8 @@ absl::Status MainHelper(int argc, char** argv) {
   ABSL_ASSIGN_OR_RETURN(DPMLogSnapshot final_snapshot, log->Snapshot());
   return PrintResult(result, final_snapshot, storage_root,
                      operation_was_committed,
-                     /*engine_was_loaded=*/true, implementation_hash,
+                     /*engine_was_loaded=*/true, &capabilities,
+                     implementation_hash,
                      runtime_identity_assurance);
 }
 

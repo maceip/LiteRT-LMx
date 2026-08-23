@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("@rules_python//python:defs.bzl", "py_binary")
+
 package(
     default_hdrs_check = "strict",
     default_visibility = ["//visibility:public"],
@@ -186,6 +188,17 @@ cc_test(
 )
 
 cc_test(
+    name = "dpm_capabilities_test",
+    srcs = ["dpm_capabilities_test.cc"],
+    deps = [
+        ":dpm",
+        "//runtime/platform/hash",
+        "@com_google_absl//absl/strings:string_view",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "dpm_fact_map_test",
     srcs = ["dpm_fact_map_test.cc"],
     data = glob(["testdata/factmap/*"]),
@@ -243,5 +256,18 @@ cc_binary(
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:string_view",
         "@nlohmann_json//:json",
+    ],
+)
+
+# Manual because it requires the published 2.6 GB Gemma 4 artifact. The runner
+# accepts only the unchanged released hash and has no builder or transformation
+# dependency.
+py_binary(
+    name = "gemma4_stock_model_acceptance_test",
+    srcs = ["gemma4_stock_model_acceptance_test.py"],
+    main = "gemma4_stock_model_acceptance_test.py",
+    tags = [
+        "manual",
+        "notap",
     ],
 )

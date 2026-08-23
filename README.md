@@ -1,24 +1,46 @@
 # litert-lm
 
-litert-lm is an on-device inference framework for running language models on edge devices with litert. this repository implements deterministic projection memory, a technique for maintaining consistent model state across inference sessions without recomputation.
+litert-lm is an on-device inference framework for running language models on
+edge devices with LiteRT. This repository adds deterministic projection memory
+(DPM): durable, deterministic structured memory around the standard LiteRT-LM
+engine.
 
 ## deterministic projection memory
 
-deterministic projection memory (dpm) enables stateful inference by preserving model state between calls. consider a multi-turn conversation: without dpm, the model must reprocess all previous messages before generating the next response. with dpm, the model state from earlier turns is preserved, allowing immediate continuation. similarly, in retrieval-augmented generation workflows, cached embeddings and attention states from document processing can be reused across queries, eliminating redundant computation.
+DPM keeps its durable memory outside the model. An application supplies an
+ordinary compatible `.litertlm`; the runtime opens it read-only, verifies its
+identity, and performs inference through the standard LiteRT-LM engine. A
+canonical event log and deterministic reducer own the structured memory, which
+is serialized into ordinary model-visible text for each request.
 
-dpm is a technique for managing model execution state in a deterministic manner. the key insight is that model computations produce reproducible intermediate states—embeddings, activations, attention scores—that can be captured, stored, and restored. by recording these states at defined points in the computation graph and applying deterministic state transitions, inference engines can skip redundant work and maintain conversational coherence across sessions.
+Given identical canonical log bytes, reducer contract and configuration, and
+bound artifact identities, the projected structured memory is byte-identical.
+Committed results can be recovered from the durable log without inference and,
+in recover-only mode, without loading the model.
+
+Session capsules are a separate, optional acceleration. If a loaded
+model/runtime can faithfully serialize and authenticate all transient state,
+DPM may restore that state and prefill only the remaining suffix. Otherwise it
+reconstructs memory from the log, creates a fresh LiteRT-LM session, and
+prefills the complete canonical transcript. Capsule support therefore does not
+gate ordinary durable memory, and the baseline does not promise that every
+model call avoids recomputation.
 
 ## this repository
 
 this repository provides the backend-agnostic dpm implementation for litert-lm. the runtime consists of several interconnected components:
 
-- **runtime/dpm**: core deterministic projection memory engine, including state capture (dpm_engine), state restoration (dpm_projection_runtime), prompt encoding (dpm_projection_prompt), and checkpoint persistence (filesystem_session_checkpoint_repository).
+- **runtime/dpm**: canonical event-log processing, deterministic projection,
+  model-visible prompt encoding, replay evidence, durable receipts, and
+  optional authenticated session checkpoints.
 - **runtime/components**: model execution components including sampling (greedy_cpu_sampler, top_p_cpu_sampler), token processing (stop_token_detector), constrained decoding for tool use, and lora adapter management.
 - **runtime/core**: foundational inference utilities and data structures.
 - **runtime/conversation**: high-level conversation management apis.
 - **c, python, kotlin, js**: language bindings and apis for integration into applications.
 
-[documentation](./docs/) | [python api](https://ai.google.dev/edge/litert-lm/python)
+[DPM stock-model contract and published Gemma 4 acceptance test](./docs/dpm.md)
+| [documentation](./docs/)
+| [python api](https://ai.google.dev/edge/litert-lm/python)
 
 ## 🔥 What's New: `v0.16.0`
 

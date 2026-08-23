@@ -264,5 +264,23 @@ TEST(DeterministicDPMFactMapProjectorTest,
   EXPECT_NE(*first_hash, *second_hash);
 }
 
+TEST(DeterministicDPMFactMapProjectorTest,
+     AdvertisesStructuredMemoryWithoutClaimingTokenSelection) {
+  FixedEventLog log(TestSnapshot());
+  MemoryWinnerCatalog catalog;
+  DeterministicDPMFactMapProjectorConfig config{
+      .implementation_artifact_hash = Digest("same-dpm-binary"),
+      .replay_token_bound = 32,
+  };
+  auto projector_or = DeterministicDPMFactMapProjector::Create(
+      &log, &catalog, TestRuntimeIdentity(), config);
+  ASSERT_TRUE(projector_or.ok()) << projector_or.status();
+
+  auto capabilities_or = (*projector_or)->GetCapabilities();
+  ASSERT_TRUE(capabilities_or.ok()) << capabilities_or.status();
+  EXPECT_TRUE(capabilities_or->deterministic_structured_memory);
+  EXPECT_FALSE(capabilities_or->deterministic_cpu_token_selection);
+}
+
 }  // namespace
 }  // namespace litert::lm

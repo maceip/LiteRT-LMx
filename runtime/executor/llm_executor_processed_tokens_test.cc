@@ -196,6 +196,28 @@ TEST(ProcessedTokensTest, GetCopyOfTokens_WithPendingInputToken) {
               (std::vector<std::vector<int>>{{1, 2, 3, 4}}));
 }
 
+TEST(ProcessedTokensTest,
+     TokenIdSnapshotAllowsPendingEmbeddingsButHandoffStillFailsClosed) {
+  ProcessedTokens processed_tokens;
+  processed_tokens.AddProcessedTokens({1, 2, 3});
+  EXPECT_OK(processed_tokens.AddPendingInputToken(
+      {std::make_shared<TokenData>(4, std::vector<float>{0.25f, 0.5f},
+                                   std::vector<float>{0.75f})}));
+
+  const absl::StatusOr<ProcessedTokens::Snapshot> token_ids =
+      processed_tokens.ExportTokenIdSnapshot();
+  ASSERT_TRUE(token_ids.ok()) << token_ids.status();
+  EXPECT_THAT(token_ids->processed_token_ids,
+              (std::vector<std::vector<int>>{{1, 2, 3}}));
+  EXPECT_THAT(token_ids->pending_token_ids, std::vector<int>{4});
+  EXPECT_OK(processed_tokens.ValidateTokenIds(/*vocabulary_size=*/8));
+
+  EXPECT_THAT(processed_tokens.ExportSnapshot(),
+              StatusIs(absl::StatusCode::kUnimplemented));
+  EXPECT_THAT(processed_tokens.ValidateSessionHandoffSupport(),
+              StatusIs(absl::StatusCode::kUnimplemented));
+}
+
 TEST(ProcessedTokensTest, InvalidPendingInputToken) {
   ProcessedTokens processed_tokens;
   processed_tokens.AddProcessedTokens({1, 2, 3});

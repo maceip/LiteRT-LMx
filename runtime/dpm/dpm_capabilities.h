@@ -45,6 +45,13 @@ enum class DPMGuarantee : uint8_t {
   kCapsuleRestore = 3,
   kExactRegeneration = 4,
   kFailClosedCapabilities = 5,
+  // The canonical event log and schema reducer, rather than model weights,
+  // own structured memory. This is the baseline DPM product guarantee.
+  kDeterministicStructuredMemory = 6,
+  // The loaded agent path has pinned a compatible CPU GREEDY sampler. This is
+  // separately advertised because it is needed for an exact-output claim but
+  // is not a prerequisite for durable structured memory.
+  kDeterministicCpuTokenSelection = 7,
 };
 
 enum class DPMCapabilityScope : uint32_t {
@@ -90,6 +97,12 @@ struct DPMStageCapabilities {
   DPMCapabilityStage stage = DPMCapabilityStage::kProjection;
   DPMReplayMode replay_mode = DPMReplayMode::kCanonicalWinnerReplay;
   SessionHandoffIdentity runtime_identity;
+
+  // Stage-specific product properties. Structured-memory reduction belongs
+  // only to projection; model token selection belongs only to agent decision.
+  // Neither property implies that transient session state is serializable.
+  bool deterministic_structured_memory = false;
+  bool deterministic_cpu_token_selection = false;
 
   // Present together only for ExactRegeneration. The complete profile is
   // runtime-derived; the record ID is reauthenticated current admission.

@@ -393,6 +393,7 @@ DeterministicDPMFactMapProjector::GetCapabilities() const {
       .stage = DPMCapabilityStage::kProjection,
       .replay_mode = DPMReplayMode::kCanonicalWinnerReplay,
       .runtime_identity = runtime_identity_,
+      .deterministic_structured_memory = true,
       .max_output_tokens = config_.replay_token_bound,
   };
   ABSL_RETURN_IF_ERROR(ValidateDPMStageCapabilities(capabilities));

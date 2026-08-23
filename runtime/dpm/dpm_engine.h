@@ -187,6 +187,10 @@ class DPMAgentRuntime {
     return absl::UnimplementedError(
         "DPM agent runtime does not expose generation support preflight.");
   }
+  // True only when this adapter pins the loaded runtime to a compatible,
+  // deterministic CPU token-selection contract. It says nothing about
+  // capsule serializability and must never gate ordinary structured memory.
+  virtual bool HasDeterministicCpuTokenSelection() const { return false; }
   // Must validate the fully resolved loaded session profile without creating
   // durable DPM input. A profile that cannot export and restore a complete
   // capsule fails here rather than trapping a milestone retry after inference.

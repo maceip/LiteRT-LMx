@@ -42,7 +42,7 @@ constexpr std::array<DPMFeatureRestriction, 11> kRestrictions = {{
     {DPMRestrictedFeature::kAudioOrVisionState,
      kProjection | kAgent | kExact | kCapsule, "audio_or_vision_state"},
     {DPMRestrictedFeature::kPendingEmbeddings,
-     kAgent | kExact | kCapsule, "pending_embeddings"},
+     kExact | kCapsule, "pending_embeddings"},
     {DPMRestrictedFeature::kMtpOrSpeculativeDecode,
      kProjection | kAgent | kExact | kCapsule,
      "mtp_or_speculative_decode"},
@@ -122,6 +122,16 @@ absl::Status ValidateDPMStageCapabilities(
   }
   ABSL_RETURN_IF_ERROR(ValidateDPMReplayMode(capabilities.replay_mode));
   ABSL_RETURN_IF_ERROR(ValidateRuntimeIdentity(capabilities.runtime_identity));
+  if (capabilities.stage == DPMCapabilityStage::kProjection &&
+      capabilities.deterministic_cpu_token_selection) {
+    return absl::FailedPreconditionError(
+        "DPM projection capability cannot claim agent token selection.");
+  }
+  if (capabilities.stage == DPMCapabilityStage::kAgentDecision &&
+      capabilities.deterministic_structured_memory) {
+    return absl::FailedPreconditionError(
+        "DPM agent capability cannot claim structured-memory reduction.");
+  }
   if (capabilities.max_output_tokens == 0 ||
       capabilities.max_output_tokens > kMaximumDPMGenerationTokens) {
     return absl::FailedPreconditionError(

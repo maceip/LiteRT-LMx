@@ -51,6 +51,7 @@ class EngineDPMAgentRuntime final : public DPMAgentRuntime {
   }
 
   absl::Status ValidateSupport() const override;
+  bool HasDeterministicCpuTokenSelection() const override { return true; }
   absl::Status ValidateSessionHandoffSupport() const override;
   absl::StatusOr<std::optional<AuthenticatedCapsuleRestoreAdmission>>
   GetAuthenticatedCapsuleRestoreAdmission() const override;
