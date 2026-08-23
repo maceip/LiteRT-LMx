@@ -1,5 +1,5 @@
 {
-  "_comment": "The `stock` columns come from `litert-lm benchmark`. The `dpm` columns have no harness yet: `litert-lm benchmark` never calls into runtime/dpm, so its output must NOT be pasted into a `dpm` object. Leave them null until a DPM-aware harness exists. For `footprint`, the event log is one append-only file whose model events inline the turn receipt, so those bytes are reported together; capsule rows stay null because dpm_main passes a null checkpoint repository. Any field left null renders as an em dash. Record device, backend, activation data type, token counts, run count and date in `environment`.",
+  "_comment": "The `stock` columns come from `litert-lm benchmark`, except the two token-count fields, which it computes but never prints -- read those from BenchmarkInfo via the Python API or leave them null. The `dpm` columns have no harness yet: `litert-lm benchmark` never calls into runtime/dpm, so its output must NOT be pasted into a `dpm` object. For `footprint`, the event log is one append-only file whose model events inline the turn receipt, so those bytes are reported together; capsule rows stay null because dpm_main passes a null checkpoint repository. Any field left null renders as an em dash. Record device, backend, activation data type, token counts, run count and date in `environment`.",
   "environment": {
     "model": null,
     "backend": null,
@@ -13,7 +13,7 @@
   "workloads": {
     "cold": {
       "label": "Cold start",
-      "description": "A single turn from a fresh process. The engine and conversation are initialized, one prompt is prefilled, and one response is decoded. Nothing is restored on either side.",
+      "description": "A single turn from a fresh process. Because `litert-lm benchmark` runs its warmup and all iterations in one process, this workload must be collected as repeated single-run launches with --skip-warmup, one measured run per process, rather than with --runs.",
       "stock": {
         "init_time_in_second": null,
         "time_to_first_token_in_second": null,

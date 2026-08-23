@@ -206,7 +206,7 @@
         pause(500),
         sys('turns 1–38 · findings recorded as typed facts\n$ dpm_main … --operation_id=turn-31 \\\n    --fact_id=host.fin-jump-01 --fact_value="beaconing 09:44"'),
         pause(700),
-        term('source_event_count                          38\nsource_prefix_sha256               sha256:6d0a…b73e\ndpm_reducer_contract_sha256        sha256:c14f…9002'),
+        term('source_event_count                          76\nsource_prefix_sha256               sha256:6d0a…b73e\ndpm_reducer_contract_sha256        sha256:c14f…9002'),
         chip('typed facts folded into the fact map', 'info'),
         pause(3200),
 
@@ -214,7 +214,7 @@
         clear(),
         sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=ir-2291 \\\n    --operation_id=turn-39 --input="…"'),
         pause(500),
-        term('projected_memory rendered from the typed fact map\n  host.fin-app-04   "svc acct reused 11:02"\n  host.fin-sql-02   "auth spike 10:15"\n  host.fin-jump-01  "beaconing 09:44"\nsource_event_count                          38'),
+        term('projected_memory rendered from the typed fact map\n  host.fin-app-04   "svc acct reused 11:02"\n  host.fin-sql-02   "auth spike 10:15"\n  host.fin-jump-01  "beaconing 09:44"\nsource_event_count                          77'),
         pause(400),
         user('Continue the lateral movement analysis from where it stopped.'),
         pause(600),

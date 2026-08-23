@@ -215,9 +215,33 @@
   --decode-tokens=256 \
   --runs=5</code></pre>
 
-    <p>A warmup run precedes the measured runs unless <code>--skip-warmup</code> is passed. Record the backend,
-    the device, and the activation data type alongside the numbers; without them the two columns are not
-    comparable.</p>
+    <p>Record the backend, the device, and the activation data type alongside the numbers; without them the two
+    columns are not comparable.</p>
+
+    <div class="callout warn">
+      <div class="callout-title">The CLI does not print the two count fields</div>
+      <p><code>litert-lm benchmark</code> prints prefill speed, decode speed, init time, and time to first token.
+      It computes <code>last_prefill_token_count</code> and <code>last_decode_token_count</code> but never emits
+      them, so this command alone cannot fill those rows. Do not substitute the <code>--prefill-tokens</code> and
+      <code>--decode-tokens</code> arguments for them: those are requested sizes, and decoding can stop early at
+      EOS, so the observed counts differ. Read them from <code>BenchmarkInfo</code> through the Python API
+      (<code>litert_lm.Benchmark(...).run()</code>), or leave the rows empty.</p>
+    </div>
+
+    <div class="callout warn">
+      <div class="callout-title">Cold start needs a different procedure</div>
+      <p>The command above is not valid for the <b>Cold start</b> workload. <code>run_benchmark</code> performs
+      its warmup and then all <code>--runs</code> iterations inside one process, so later samples reuse process
+      state and compiled artifacts and are averaged into the result — which is the opposite of a fresh-process
+      measurement. For that workload, pass <code>--skip-warmup</code> and launch each sample as its own process
+      with the intended cache state, taking one measured run per launch:</p>
+      <pre><code>for i in $(seq 1 5); do
+  litert-lm benchmark gemma-4-E4B-it.litertlm \
+    --prefill-tokens=256 --decode-tokens=256 \
+    --runs=1 --skip-warmup
+done</code></pre>
+      <p>The multi-turn and repeated-request workloads are the ones the in-process loop suits.</p>
+    </div>
 
     <div class="callout note">
       <div class="callout-title">Token counts are reported, not graded</div>
@@ -226,8 +250,9 @@
       prefill count without making the result worse. Those rows show both values and no delta.</p>
     </div>
 
-    <p><code>--runs</code> is documented as the number of iterations to run and average, but the aggregation is
-    not uniform across the six fields, and the difference matters when reading a result:</p>
+    <p>For the in-process workloads, <code>--runs</code> is documented as the number of iterations to run and
+    average, but the aggregation is not uniform across the six fields, and the difference matters when reading a
+    result:</p>
 
     <table class="api-table">
       <thead><tr><th>Field</th><th>Aggregation across <code>--runs</code></th></tr></thead>
