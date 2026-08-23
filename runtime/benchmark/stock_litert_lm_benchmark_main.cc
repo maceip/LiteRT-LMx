@@ -16,9 +16,10 @@
 //
 // Keep this source compatible with the stock revision named by the comparison
 // receipt. It uses only the public Engine API shared by that revision and
-// LiteRT-LMx. The probe disables prompt templating and pins the same one-
-// candidate CPU-GREEDY sampling profile as DPM, so both runtimes consume the
-// same model-visible UTF-8 bytes. It contains no DPM code.
+// LiteRT-LMx. The probe disables prompt templating and pins stock LiteRT-LM's
+// deterministic TOP_P(k=1) profile. That stock implementation returns the
+// maximum-logit token without consulting its RNG, with the same lowest-index
+// tie rule as LiteRT-LMx's explicit GREEDY sampler. It contains no DPM code.
 
 #include <chrono>
 #include <cstdint>
@@ -55,7 +56,7 @@ ABSL_FLAG(std::string, input_prompt_file, "",
 ABSL_FLAG(std::string, backend, "cpu",
           "Standard LiteRT-LM model-inference backend.");
 ABSL_FLAG(int, max_output_tokens, 32,
-          "Maximum number of CPU-GREEDY output tokens.");
+          "Maximum number of deterministic argmax output tokens.");
 ABSL_FLAG(int, num_cpu_threads, 0,
           "LiteRT CPU worker count; zero keeps the model default.");
 ABSL_FLAG(bool, enable_ynnpack, false,
@@ -177,12 +178,16 @@ absl::Status MainHelper(int argc, char** argv) {
   session_config.SetSamplerBackend(Backend::CPU);
   session_config.SetApplyPromptTemplateInSession(false);
   proto::SamplerParameters& sampler = session_config.GetMutableSamplerParams();
-  sampler.set_type(proto::SamplerParameters::GREEDY);
+  // This stock revision declares GREEDY in the proto but does not implement
+  // it. Its TOP_P implementation has an explicit k==1 fast path that returns
+  // MaxElement directly, without sampling. Pin the remaining fields to the
+  // stock executor's own deterministic fallback values.
+  sampler.set_type(proto::SamplerParameters::TOP_P);
   sampler.set_backend(proto::SamplerParameters::CPU);
-  sampler.set_k(0);
+  sampler.set_k(1);
   sampler.set_p(0.0f);
-  sampler.set_temperature(0.0f);
-  sampler.clear_seed();
+  sampler.set_temperature(1.0f);
+  sampler.set_seed(0);
   ABSL_RETURN_IF_ERROR(
       session_config.MaybeUpdateAndValidate(engine->GetEngineSettings()));
   ABSL_ASSIGN_OR_RETURN(std::unique_ptr<Engine::Session> session,
@@ -229,11 +234,13 @@ absl::Status MainHelper(int argc, char** argv) {
       {"prompt_template_applied", false},
       {"num_output_candidates", 1},
       {"sampler_backend", "cpu"},
-      {"sampler_type", "greedy"},
-      {"temperature", 0.0},
-      {"top_k", 0},
+      {"sampler_type", "top_p_k1_argmax"},
+      {"argmax_equivalent_to_dpm_greedy", true},
+      {"temperature", 1.0},
+      {"top_k", 1},
       {"top_p", 0.0},
-      {"seed_present", false},
+      {"seed_present", true},
+      {"seed", 0},
       {"max_output_tokens", max_output_tokens},
       {"cache_mode", "disabled"},
       {"num_cpu_threads", backend == Backend::CPU ? num_cpu_threads : 0},

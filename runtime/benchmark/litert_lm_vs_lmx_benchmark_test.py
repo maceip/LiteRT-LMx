@@ -64,8 +64,9 @@ class BenchmarkHelpersTest(unittest.TestCase):
             "prompt_template_applied": True,
             "num_output_candidates": 1,
             "sampler_backend": "cpu",
-            "sampler_type": "greedy",
-            "seed_present": False,
+            "sampler_type": "top_p_k1_argmax",
+            "argmax_equivalent_to_dpm_greedy": True,
+            "top_k": 1,
         },
     }
     with self.assertRaisesRegex(benchmark.BenchmarkFailure, "pinned"):

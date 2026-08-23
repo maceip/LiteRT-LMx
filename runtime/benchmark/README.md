@@ -9,7 +9,11 @@ The benchmark has three parts:
 
 - `stock_litert_lm_benchmark_main.cc` is a DPM-free probe that uses only the
   stock LiteRT-LM `Engine` API. It disables prompt templating and pins one
-  candidate with CPU-GREEDY sampling.
+  candidate with deterministic CPU argmax selection. The pinned Google source
+  declares but does not implement the explicit `GREEDY` enum, so the probe uses
+  its supported `TOP_P(k=1)` fast path. That path returns the maximum-logit
+  token without consulting its RNG and uses the same lowest-index tie rule as
+  LiteRT-LMx's explicit `GREEDY` sampler.
 - `build_stock_litert_lm_benchmark.py` overlays that probe as a new, untracked
   Bazel package in an explicitly pinned stock checkout. It refuses tracked
   source changes before and after the build.

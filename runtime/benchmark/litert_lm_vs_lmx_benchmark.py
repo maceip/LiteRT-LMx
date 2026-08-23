@@ -5,7 +5,8 @@ The stock arm is a neutral probe compiled against an explicitly named Google
 LiteRT-LM revision. The DPM arm uses a fresh durable store for every measured
 invocation so authenticated replay can never replace inference. Both arms use
 the exact canonical prompt bytes emitted by DPM, the same unmodified model,
-backend, CPU-GREEDY sampler profile, output limit, and cache-free cold process.
+backend, deterministic argmax token selection, output limit, and cache-free
+cold process.
 """
 
 from __future__ import annotations
@@ -269,8 +270,9 @@ def validate_stock_result(
       profile["prompt_template_applied"] is False
       and profile["num_output_candidates"] == 1
       and profile["sampler_backend"] == "cpu"
-      and profile["sampler_type"] == "greedy"
-      and profile["seed_present"] is False,
+      and profile["sampler_type"] == "top_p_k1_argmax"
+      and profile["argmax_equivalent_to_dpm_greedy"] is True
+      and profile["top_k"] == 1,
       "Stock probe did not report the pinned DPM-compatible profile.",
   )
   require(
@@ -608,7 +610,10 @@ def main() -> int:
             ),
             "same_model_visible_prompt_bytes": len(canonical_prompt_bytes),
             "same_backend": backend,
-            "same_sampler": "one-candidate CPU GREEDY",
+            "same_token_selection": (
+                "deterministic argmax with lowest-token-index tie break: "
+                "stock CPU TOP_P(k=1), LiteRT-LMx CPU GREEDY"
+            ),
             "same_max_output_tokens": args.max_output_tokens,
             "same_cpu_threads": (
                 args.num_cpu_threads if backend == "cpu" else None
