@@ -1,5 +1,5 @@
 {
-  "_comment": "Populate the six BenchmarkInfo fields from `litert-lm benchmark` run against an upstream build (stock) and against a build of this fork (dpm). Collect `footprint` by running turns through dpm_main against an empty --storage_root and measuring what is left on disk. Any field left null renders as an em dash. Record device, backend and activation data type in `environment` so the two columns stay comparable.",
+  "_comment": "The `stock` columns come from `litert-lm benchmark`. The `dpm` columns have no harness yet: `litert-lm benchmark` never calls into runtime/dpm, so its output must NOT be pasted into a `dpm` object. Leave them null until a DPM-aware harness exists. Collect `footprint` by sizing each artifact path separately under a --storage_root after a known number of dpm_main turns. Any field left null renders as an em dash. Record device, backend, activation data type, token counts, run count and date in `environment`.",
   "environment": {
     "model": null,
     "backend": null,
@@ -33,7 +33,7 @@
     },
     "multiturn": {
       "label": "Multi-turn session",
-      "description": "A session carried across many turns in one process. Both columns keep the conversation in memory; the fork additionally captures a checkpoint and writes a receipt on every turn, so this workload shows the cost of capture rather than the benefit of restore.",
+      "description": "A session carried across many turns against one --storage_root. Both columns keep the conversation in memory; the fork additionally appends each turn to the DPM event log, projects structured memory from it, and writes a receipt. This workload shows per-turn overhead rather than replay benefit.",
       "stock": {
         "init_time_in_second": null,
         "time_to_first_token_in_second": null,
@@ -52,8 +52,8 @@
       }
     },
     "restore": {
-      "label": "Restore after handoff",
-      "description": "A new process continues a session that a previous process started. The control has no state to restore and must prefill the whole conversation from text; the fork restores the capsule and prefills only its own position delta.",
+      "label": "Repeated request",
+      "description": "The same canonical request is issued twice under different operation identities. The control runs inference both times; the fork's second run is served by the canonical replay catalog without executing inference, so this workload is where the fork is expected to win on time to first token.",
       "stock": {
         "init_time_in_second": null,
         "time_to_first_token_in_second": null,

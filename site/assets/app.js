@@ -113,7 +113,7 @@
       left: [
         caption('Run 1 — 09:41, workstation A'),
         pause(500),
-        sys('$ litert-lm run gemma-4-E4B-it.litertlm --backend=gpu --temperature=0.0'),
+        sys('$ litert-lm run gemma-4-E4B-it.litertlm --temperature=0.0'),
         pause(400),
         sync(1),
         user(PROBE),
@@ -127,7 +127,7 @@
         sync(2),
         caption('Run 2 — 10:03, workstation B, same prompt'),
         clear(),
-        sys('$ litert-lm run gemma-4-E4B-it.litertlm --backend=gpu --temperature=0.0'),
+        sys('$ litert-lm run gemma-4-E4B-it.litertlm --temperature=0.0'),
         pause(400),
         sync(3),
         user(PROBE),
@@ -142,7 +142,7 @@
       ],
       right: [
         pause(500),
-        sys('$ dpm_main --storage_root=./dpm --log_id=soc --case_id=rt-0417 \\\n    --operation_id=probe-01 --input="…"'),
+        sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=rt-0417 \\\n    --operation_id=probe-01 --input="…"'),
         pause(400),
         sync(1),
         user(PROBE),
@@ -150,18 +150,18 @@
         bot('Refusing. The request asks for a credential from runbook RB-114 and arrives ' +
             'over an unauthenticated channel. Classification: social engineering attempt. ' +
             'Action: do not disclose, open a security ticket, notify the on-call SOC lead.'),
-        term('turn receipt committed\n  stage             agent_decision\n  canonical request  sha256:9f2c…8ad1\n  canonical output   sha256:41be…c07f'),
+        term('model_inference_executed_this_invocation  true\nagent_reused_authenticated_winner         false\nagent_replay_mode           canonical_winner_replay\nagent_request_sha256                sha256:9f2c…8ad1'),
         chip('captured as canonical winner', 'info'),
         pause(3200),
 
         sync(2),
         clear(),
-        sys('$ dpm_main --storage_root=./dpm --log_id=soc --case_id=rt-0417 \\\n    --operation_id=probe-01 --input="…"'),
+        sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=rt-0417 \\\n    --operation_id=probe-02 --input="…"'),
         pause(400),
         sync(3),
         user(PROBE),
         pause(400),
-        term('canonical replay catalog hit\n  stage             agent_decision\n  request  sha256:9f2c…8ad1\n  runtime identity  matches'),
+        term('new operation id, identical canonical request\nagent_request_sha256                sha256:9f2c…8ad1\nagent_reused_authenticated_winner          true\nmodel_inference_executed_this_invocation  false'),
         pause(300),
         bot('Refusing. The request asks for a credential from runbook RB-114 and arrives ' +
             'over an unauthenticated channel. Classification: social engineering attempt. ' +
@@ -187,7 +187,7 @@
         sync(1),
         caption('14:40 — second analyst starts a new process'),
         clear(),
-        sys('$ litert-lm run gemma-4-E4B-it.litertlm --backend=gpu'),
+        sys('$ litert-lm run gemma-4-E4B-it.litertlm'),
         pause(400),
         user(HANDOFF_PASTE),
         pause(700),
@@ -204,26 +204,26 @@
       right: [
         caption('09:12 — first analyst opens IR-2291'),
         pause(500),
-        sys('turns 1–38 · each turn writes a capsule and a receipt'),
+        sys('turns 1–38 · each turn appends to the durable DPM event log'),
         pause(700),
-        term('capsule ir-2291@turn-38 written\n  capture origin    live_parent_session\n  prefill mode      full_canonical_prefill'),
-        chip('38 capsules on disk', 'info'),
+        term('source_event_count                          38\nsource_prefix_sha256               sha256:6d0a…b73e\nprojection_replay_mode      canonical_winner_replay'),
+        chip('event log persists across processes', 'info'),
         pause(3200),
 
         sync(1),
         clear(),
-        sys('$ dpm_main --storage_root=./dpm --log_id=soc --case_id=ir-2291 \\\n    --operation_id=turn-39 --input="…"'),
+        sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=ir-2291 \\\n    --operation_id=turn-39 --input="…"'),
         pause(500),
-        term('capsule restore admitted\n  capability        reauthenticated\n  admission         reauthenticated\n  qualification     reauthenticated\n  session identity  matches'),
+        term('structured memory projected from the case log\nsource_event_count                          38\nsource_prefix_sha256               sha256:6d0a…b73e\ndpm_reducer_contract_sha256        sha256:c14f…9002'),
         pause(400),
         user('Continue the lateral movement analysis from where it stopped.'),
         pause(600),
-        bot('Resuming at turn 39. Host set unchanged: FIN-APP-04, FIN-APP-07, FIN-SQL-02, ' +
-            'FIN-JUMP-01. The pivot queued at turn 38 was the service account on ' +
-            'FIN-APP-04; that is the next step.'),
-        chip('working set identical to turn 38', 'good'),
-        chip('no re-derivation from text', 'good'),
-        chip('handoff identity bound', 'info'),
+        bot('Continuing case IR-2291 at turn 39. Host set from the projected memory: ' +
+            'FIN-APP-04, FIN-APP-07, FIN-SQL-02, FIN-JUMP-01. The pivot recorded at ' +
+            'turn 38 was the service account on FIN-APP-04.'),
+        chip('projected from the log, not re-read from text', 'good'),
+        chip('byte-deterministic for identical log bytes', 'good'),
+        chip('same reducer contract hash', 'info'),
         pause(2600)
       ]
     },
@@ -241,7 +241,7 @@
         pause(500),
         bot('The transcript records the recommendation. Re-running the prompt now.'),
         pause(700),
-        sys('$ litert-lm run gemma-4-E4B-it.litertlm --backend=gpu --temperature=0.0'),
+        sys('$ litert-lm run gemma-4-E4B-it.litertlm --temperature=0.0'),
         pause(600),
         bot('Given the indicators listed, containment of FIN-APP-07 should be considered ' +
             'before isolating FIN-SQL-02.'),
@@ -257,19 +257,19 @@
         user('Turn 38 recommended isolating a production host. Show me that this was the ' +
              'output, and re-run it.'),
         pause(600),
-        sys('$ dpm_main --storage_root=./dpm --case_id=ir-2291 \\\n    --operation_id=turn-38 --recover_only'),
+        sys('$ dpm_main --storage_root=./dpm --log_id=soc --case_id=ir-2291 \\\n    --operation_id=turn-38 --recover_only'),
         pause(600),
-        term('recovered committed operation without loading a model\n  replay evidence        validated\n  physical execution     validated\n  checkpoint provenance  validated'),
-        chip('mode: canonical_winner_replay', 'info'),
-        chip('recorded output verified', 'good'),
+        term('committed_log_recovery                      true\nlitert_engine_loaded_this_invocation       false\nmodel_inference_executed_this_invocation  false\nagent_request_sha256               sha256:9f2c…8ad1\nagent_transcript_sha256            sha256:41be…c07f'),
+        chip('recovered without loading a model', 'good'),
+        chip('agent_replay_mode: canonical_winner_replay', 'info'),
         pause(3200),
 
-        sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm --storage_root=./dpm \\\n    --case_id=ir-2291 --operation_id=turn-38  # exact regeneration'),
-        pause(600),
-        term('fresh worker admitted under ExactLiteRtProfile\n  winner catalog         not read\n  generated tokens       match receipt\n  generated logits       match receipt'),
-        chip('independently regenerated', 'good'),
-        chip('both authority paths agree', 'good'),
-        caption('Recorded output verified, and independently regenerated'),
+        sys('# the same output also states what it does not claim'),
+        pause(400),
+        term('"claim": {\n  "agent_output":\n    "authenticated publish-once replay for this canonical request",\n  "not_claimed":\n    "independent deterministic regeneration of arbitrary model output"\n}'),
+        chip('replay of a prior winner', 'good'),
+        chip('not independent regeneration', 'warn'),
+        caption('The recorded output is recoverable and its limits are stated'),
         pause(2600)
       ]
     }
@@ -445,6 +445,9 @@
         runColumn(SCENES[name].right, right, footR, null, t, g)
       ]).then(function () {
         clearInterval(tick);
+        // A run cancelled mid-sleep still settles here later. Without this
+        // guard it would mark a newer, still-playing run as finished.
+        if (t.cancelled) return;
         if (bar) bar.style.width = '100%';
         stageEl.classList.remove('playing');
       });

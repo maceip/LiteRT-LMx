@@ -21,11 +21,13 @@
   ];
 
   var FOOTPRINT = [
-    { key: 'session_checkpoint_capsule', label: 'Session checkpoint capsule', note: 'Written per turn' },
-    { key: 'capsule_restore_evidence',   label: 'Capsule restore evidence',   note: 'Written per capture' },
-    { key: 'turn_receipt',               label: 'Turn receipt',               note: 'Written per turn' },
     { key: 'event_log_per_turn',         label: 'Event log',                  note: 'Appended per turn' },
-    { key: 'canonical_replay_entry',     label: 'Canonical replay entry',     note: 'Written once per request key' }
+    { key: 'turn_receipt',               label: 'Turn receipt',               note: 'Written per turn' },
+    { key: 'canonical_replay_entry',     label: 'Canonical replay entry',     note: 'Written once per request key' },
+    // dpm_main passes a null checkpoint repository, so nothing ships that
+    // writes these two. They are listed so the rows exist once one does.
+    { key: 'session_checkpoint_capsule', label: 'Session checkpoint capsule', note: 'No shipped entry point writes this' },
+    { key: 'capsule_restore_evidence',   label: 'Capsule restore evidence',   note: 'No shipped entry point writes this' }
   ];
 
   var EMPTY = '—';
@@ -142,8 +144,18 @@
     if (env.model) parts.push(env.model);
     if (env.backend) parts.push(env.backend);
     if (env.device) parts.push(env.device);
-    if (!parts.length) return;
-    var text = parts.join(' · ');
+    if (env.activation_data_type) parts.push(env.activation_data_type);
+    if (env.prefill_tokens !== null && env.prefill_tokens !== undefined) {
+      parts.push('prefill ' + env.prefill_tokens);
+    }
+    if (env.decode_tokens !== null && env.decode_tokens !== undefined) {
+      parts.push('decode ' + env.decode_tokens);
+    }
+    if (env.runs !== null && env.runs !== undefined) parts.push(env.runs + ' runs');
+    if (env.measured_at) parts.push(env.measured_at);
+    // Never leave the placeholder label standing over real numbers: an
+    // unrecorded environment must read as unrecorded.
+    var text = parts.length ? parts.join(' · ') : 'environment not recorded';
     ['benchModelL', 'benchModelR'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.textContent = text;
@@ -151,12 +163,18 @@
   }
 
   function hasAnyValue(data) {
-    return Object.keys(data.workloads).some(function (name) {
+    var inWorkloads = Object.keys(data.workloads).some(function (name) {
       var wl = data.workloads[name];
       return METRICS.some(function (m) {
         return typeof wl.stock[m.key] === 'number' || typeof wl.dpm[m.key] === 'number';
       });
     });
+    // Footprint figures can land before any workload run does.
+    var inFootprint = Object.keys(data.footprint || {}).some(function (key) {
+      var entry = data.footprint[key] || {};
+      return typeof entry.stock === 'number' || typeof entry.dpm === 'number';
+    });
+    return inWorkloads || inFootprint;
   }
 
   fetch('./assets/benchmarks.json')

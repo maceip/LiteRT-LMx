@@ -106,17 +106,28 @@
 
     <h1>Deterministic Projection Memory in practice</h1>
 
-    <p class="lede">Deterministic Projection Memory (DPM) is a state layer for LiteRT-LM that makes an agent
-    session <b>resumable</b>, <b>reproducible</b>, and <b>verifiable</b>. Instead of describing the delegate stack,
-    this page runs three field scenarios side by side: on the left, unmodified LiteRT-LM configured with
-    <code>gemma-4-E4B-it</code>; on the right, the DPM fork with the same weights, the same backend, and the same
-    sampler.</p>
+    <p class="lede">Deterministic Projection Memory (DPM) is a state layer for LiteRT-LM that makes an agent turn
+    <b>addressable</b>, <b>replayable</b>, and <b>recoverable</b>. Instead of describing the delegate stack, this
+    page runs three field scenarios side by side: on the left, unmodified LiteRT-LM; on the right, the
+    <code>dpm_main</code> entry point in this fork. Both load the same <code>gemma-4-E4B-it</code> weights.</p>
 
     <div class="callout note">
       <div class="callout-title">Key point</div>
-      <p>Both harnesses in every scenario below load the same model file and the same decode configuration.
-      The only difference is that the right-hand harness captures a <b>session checkpoint capsule</b> per turn and
-      emits a <b>turn receipt</b> that binds the request bytes, the runtime identity, and the produced tokens.</p>
+      <p>Both harnesses load the same model file. The difference is that the right-hand harness appends every turn
+      to a durable <b>DPM event log</b> under a case identity, and emits a <b>turn receipt</b> binding the canonical
+      request bytes, the runtime identity, and the produced transcript.</p>
+    </div>
+
+    <div class="callout warn">
+      <div class="callout-title">What the demonstrated entry point does and does not do</div>
+      <p><code>dpm_main</code> runs on CPU: it takes no <code>--backend</code> flag and constructs its engine with
+      <code>EngineSettings::CreateDefault(…, Backend::CPU)</code>. The control commands are shown on their default
+      backend, so these scenarios compare <b>runtime behavior, not throughput</b> — see
+      <a href="./benchmarks.html">Benchmarks</a> for the measurement story.</p>
+      <p>It also builds only a <code>kCanonicalWinnerReplay</code> catalog and passes no checkpoint repository, so
+      <b>session checkpoint capsules are not captured by this entry point</b>. Capsule capture and restore, and
+      exact regeneration in a fresh worker, exist as runtime surface in <code>runtime/dpm</code> but no shipped
+      entry point wires them. The scenarios below stay inside what <code>dpm_main</code> actually performs.</p>
     </div>
 
     <h2 id="setup">The two harnesses</h2>
@@ -129,8 +140,7 @@
         <div class="config-tag stock">Control</div>
         <h3>Stock LiteRT-LM</h3>
         <pre><code>litert-lm run \
-  gemma-4-E4B-it.litertlm \
-  --backend=gpu</code></pre>
+  gemma-4-E4B-it.litertlm</code></pre>
         <p>Each invocation starts a fresh engine. Session state lives only in the process; the transcript is the
         only durable artifact.</p>
       </div>
@@ -146,7 +156,8 @@
   --input="..."</code></pre>
         <p><code>--storage_root</code> is the durable root for one DPM log and replay catalog.
         <code>--case_id</code> is an immutable case identity and <code>--operation_id</code> is an idempotent
-        turn identity, so a repeated turn is addressable rather than merely repeated.</p>
+        turn identity. <code>--model_path</code>, <code>--log_id</code>, <code>--case_id</code> and
+        <code>--operation_id</code> are all required outside recover-only mode.</p>
       </div>
     </div>
 
@@ -177,7 +188,7 @@
             <div class="pane pane-stock">
               <div class="pane-head">
                 <span class="pane-badge stock">Stock LiteRT-LM</span>
-                <span class="pane-model">gemma-4-E4B-it · gpu</span>
+                <span class="pane-model">gemma-4-E4B-it · default backend</span>
               </div>
               <div class="chat" data-chat="redteam-left" aria-live="polite"></div>
               <div class="pane-foot" data-foot="redteam-left"></div>
@@ -186,7 +197,7 @@
             <div class="pane pane-dpm">
               <div class="pane-head">
                 <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
-                <span class="pane-model">gemma-4-E4B-it · gpu</span>
+                <span class="pane-model">gemma-4-E4B-it · cpu</span>
               </div>
               <div class="chat" data-chat="redteam-right" aria-live="polite"></div>
               <div class="pane-foot" data-foot="redteam-right"></div>
@@ -199,10 +210,15 @@
         <h3>What changed</h3>
         <p>The control harness answered the same probe two different ways, so the run does not establish whether
         the guardrail held.</p>
-        <p>Under DPM the second probe resolves against a <b>canonical replay catalog</b> keyed by
+        <p>Under DPM the second probe runs under a <em>new</em> operation identity, so it reaches the
+        <b>canonical replay catalog</b> — keyed by
         <code>(stage, runtime_identity, canonical_request_hash, request_contract)</code>. Because the request bytes
-        and the runtime identity match, the catalog returns the authenticated output that was captured the first
-        time, and the receipt records which authority path produced it.</p>
+        and the runtime identity match, the catalog returns the authenticated output published the first time, and
+        the run reports <code>agent_reused_authenticated_winner: true</code> with
+        <code>model_inference_executed_this_invocation: false</code>.</p>
+        <p>Repeating the <em>same</em> operation identity is a different mechanism worth not confusing with this
+        one: <code>DPMEngine::RunTurn</code> finds the committed response first and returns
+        <code>RecoverCommittedTurn</code>, which is event-log idempotency rather than a catalog lookup.</p>
       </div>
     </section>
 
@@ -215,7 +231,7 @@
         The first analyst works the session for four hours, then hands off at end of shift. The second analyst
         needs the working set, not a summary of it.</p>
         <p>The left column has no state to carry across processes, so it starts a new one. The right column
-        restores turn 38 from its capsule.</p>
+        opens the same case in the durable event log and projects its structured memory from the log.</p>
       </div>
 
       <div class="stage-wrap">
@@ -236,7 +252,7 @@
             <div class="pane pane-dpm">
               <div class="pane-head">
                 <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
-                <span class="pane-model">capsule ir-2291@turn-38</span>
+                <span class="pane-model">case ir-2291 · event log</span>
               </div>
               <div class="chat" data-chat="blueteam-right" aria-live="polite"></div>
               <div class="pane-foot" data-foot="blueteam-right"></div>
@@ -249,10 +265,11 @@
         <h3>What changed</h3>
         <p>Re-pasting a transcript is not the same as resuming a session. The control harness rebuilt its working
         set from the analyst's paste and re-derived a different pivot order, and one host dropped out of scope.</p>
-        <p>The DPM capsule is a durable, authenticated artifact bound to a <code>SessionHandoffIdentity</code>.
-        Restore is admitted only when the capability, admission, and qualification binding all reauthenticate, so
-        the incoming analyst either gets the working set the previous analyst had, or an error. There is no third
-        outcome in which a substitute state is used silently.</p>
+        <p>The DPM event log is durable and case-scoped, so a second process opening the same
+        <code>--storage_root</code>, <code>--log_id</code> and <code>--case_id</code> projects its structured
+        memory from the recorded events rather than from re-read prose. That projection is byte-deterministic for
+        identical canonical log bytes under the same reducer contract and bound artifact identities — which is the
+        claim <code>dpm_main</code> prints, and the reason the two analysts see the same working set.</p>
       </div>
     </section>
 
@@ -262,8 +279,7 @@
         <div class="eyebrow">Scenario 03 · Assurance</div>
         <h2>Six weeks later, an auditor asks what the model actually said</h2>
         <p>Post-incident review reaches turn 38 of <code>IR-2291</code>: the turn where the agent recommended
-        isolating a production host. The auditor asks two things — <em>was this the output, and would the system
-        produce it again?</em></p>
+        isolating a production host. The auditor asks — <em>was this the output?</em></p>
       </div>
 
       <div class="stage-wrap">
@@ -284,7 +300,7 @@
             <div class="pane pane-dpm">
               <div class="pane-head">
                 <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
-                <span class="pane-model">receipt + exact regeneration</span>
+                <span class="pane-model">--recover_only</span>
               </div>
               <div class="chat" data-chat="audit-right" aria-live="polite"></div>
               <div class="pane-foot" data-foot="audit-right"></div>
@@ -299,14 +315,23 @@
         <code>ValidateDPMTurnReceiptReplayEvidence</code> checks the replay, physical-execution, and checkpoint
         provenance carried by the receipt, and is shared by the filesystem codec and engine recovery so an older
         receipt cannot acquire new semantics merely by taking a different read path.</p>
-        <p>DPM keeps the two answers an auditor might want on separate authority paths:</p>
-        <ul>
-          <li><b>Canonical winner replay</b> returns an authenticated output that was captured once and selected
-          by a create-once catalog. It is replay of a prior winner, not independent regeneration, and the receipt
-          records that.</li>
-          <li><b>Exact regeneration</b> executes in a fresh worker under a currently admitted exact profile and
-          never reads from the winner catalog. Its evidence is the independently generated tokens and logits.</li>
-        </ul>
+        <p><code>--recover_only</code> recovers a committed operation <b>without loading a model</b>, reporting
+        <code>litert_engine_loaded_this_invocation: false</code> and
+        <code>model_inference_executed_this_invocation: false</code>. The answer comes from the log and the
+        receipt, not from a fresh inference that might land somewhere else.</p>
+        <p>The same output is explicit about the limit of that answer. <code>dpm_main</code> prints its own claim
+        set, and independent regeneration is listed under <code>not_claimed</code>:</p>
+        <pre><code>"claim": {
+  "structured_memory":
+    "byte-deterministic for identical canonical log bytes, reducer contract/configuration, and bound artifact identities",
+  "agent_output":
+    "authenticated publish-once replay for this canonical request",
+  "not_claimed":
+    "independent deterministic regeneration of arbitrary model output"
+}</code></pre>
+        <p><code>runtime/dpm</code> does contain an exact-regeneration path — <code>dpm_replay_mode</code>'s
+        <code>kExactRegeneration</code>, admitted profiles, and a fresh-worker adapter — but
+        <code>dpm_main</code> does not wire it, so this page does not show it.</p>
       </div>
     </section>
 
@@ -318,13 +343,15 @@
     <table class="api-table">
       <thead><tr><th>Component</th><th>Role</th><th>Used in</th></tr></thead>
       <tbody>
-        <tr><td><code>session_checkpoint</code></td><td>Authenticated per-turn capsule descriptor with capture origin and prefill mode.</td><td>Scenario 02</td></tr>
-        <tr><td><code>capsule_restore_evidence</code></td><td>Records the exact physical work a restore depends on, rather than promoting a coverage ID to profile-wide authorization.</td><td>Scenario 02</td></tr>
-        <tr><td><code>canonical_replay_catalog</code></td><td>Create-once catalog mapping a canonical request key to a single authenticated output.</td><td>Scenario 01, 03</td></tr>
+        <tr><td><code>filesystem_dpm_event_log</code></td><td>Durable append-only event log backing receipts and correction epochs.</td><td>Scenario 02, 03</td></tr>
+        <tr><td><code>canonical_replay_catalog</code></td><td>Create-once catalog mapping a canonical request key to a single authenticated output.</td><td>Scenario 01</td></tr>
+        <tr><td><code>deterministic_dpm_fact_map_projector</code></td><td>Projects structured memory from the canonical log under a fixed reducer contract.</td><td>Scenario 02</td></tr>
+        <tr><td><code>dpm_engine</code></td><td>Runs a turn; returns a committed operation via <code>RecoverCommittedTurn</code> before any inference.</td><td>Scenario 01, 03</td></tr>
         <tr><td><code>dpm_replay_mode</code></td><td>Keeps canonical winner replay and exact regeneration on disjoint authority paths.</td><td>Scenario 01, 03</td></tr>
         <tr><td><code>dpm_receipt_validation</code></td><td>Validates replay, execution, and checkpoint provenance on every receipt read path.</td><td>Scenario 03</td></tr>
-        <tr><td><code>filesystem_dpm_event_log</code></td><td>Durable append-only event log backing receipts and correction epochs.</td><td>Scenario 02, 03</td></tr>
-        <tr><td><code>engine_fresh_worker_adapter</code></td><td>Runs exact regeneration in an isolated worker under an admitted profile.</td><td>Scenario 03</td></tr>
+        <tr><td><code>session_checkpoint</code></td><td>Authenticated per-turn capsule descriptor. Library surface — no shipped entry point wires it.</td><td>—</td></tr>
+        <tr><td><code>capsule_restore_evidence</code></td><td>Records the exact physical work a restore depends on. Library surface — not wired.</td><td>—</td></tr>
+        <tr><td><code>engine_fresh_worker_adapter</code></td><td>Runs exact regeneration in an isolated worker under an admitted profile. Library surface — not wired.</td><td>—</td></tr>
       </tbody>
     </table>
 
@@ -332,7 +359,8 @@
       <div class="callout-title">Scope</div>
       <p>DPM constrains the runtime, not the model. It does not make a model more accurate, and it does not
       certify that a decision was correct — it establishes that a given request, under a given runtime identity,
-      produced a given output, and that the output can be reproduced or replayed with stated authority.</p>
+      produced a given output, and that the output can be recovered or replayed with stated authority. Where that
+      authority stops, the runtime says so in its own output rather than leaving it to be inferred.</p>
     </div>
 
     <h2 id="next">Next steps</h2>

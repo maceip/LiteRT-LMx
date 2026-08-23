@@ -104,17 +104,18 @@
 
     <h1>Benchmarks</h1>
 
-    <p class="lede">This page compares unmodified LiteRT-LM against the DPM fork on the same model, the same
-    backend, and the same decode configuration, using the metrics the benchmark harness already reports. The
-    left column is the control; the right column is the fork.</p>
+    <p class="lede">This page is the measurement counterpart to <a href="./index.html">DPM in practice</a>. It
+    compares unmodified LiteRT-LM against this fork on the same model and the same decode configuration, using the
+    six fields the benchmark harness reports. The left column is the control; the right column is the fork.</p>
 
     <div class="callout warn" id="data-state">
       <div class="callout-title">Measurement status</div>
-      <p><b>No measurement results are committed to this repository.</b> The tables and charts below are wired to
+      <p><b>No measurement results are committed to this repository.</b> The tables below are wired to
       <code>assets/benchmarks.json</code>, which currently holds no values; every figure renders as
-      <code>—</code> until a run populates it. The metric definitions, the committed size limits, and the commands
-      that produce each number are accurate as written — the numbers themselves are not filled in, and nothing on
-      this page should be read as a measured result.</p>
+      <code>—</code> until a run populates it. Nothing on this page should be read as a measured result.</p>
+      <p>The control column has a command behind it today. <b>The DPM column does not</b>: no DPM-aware benchmark
+      harness exists in this repository, so there is currently no correct way to fill it in. See
+      <a href="#reproduce">Producing the numbers</a> for what would be required.</p>
     </div>
 
     <h2 id="metrics">What is measured</h2>
@@ -136,20 +137,20 @@
     <div class="callout note">
       <div class="callout-title">Why the fork is expected to differ</div>
       <p>DPM does not change the model, the delegate, or the sampler, so decode throughput is the metric least
-      likely to move. The metrics it is expected to affect are the ones tied to establishing a turn: a restored
-      session reuses a capsule instead of prefilling the whole conversation, which acts on prefill token count and
-      on time to first token; capture and receipt writing add work at the end of a turn. Whether those effects are
-      net positive on a given device is what a run on this page is meant to settle.</p>
+      likely to move. The metrics it is expected to affect are the ones tied to establishing a turn: a canonical
+      winner replay returns a published output without running inference at all, and log append, projection, and
+      receipt writing add work around each turn. Whether those effects are net positive on a given device is what
+      a run on this page is meant to settle.</p>
     </div>
 
     <h2 id="scenarios">Workloads</h2>
-    <p>Three workloads are defined, because capture cost and restore benefit do not show up in the same run.
+    <p>Three workloads are defined, because per-turn overhead and replay benefit do not show up in the same run.
     Select one to change both columns.</p>
 
     <div class="workload-tabs" role="tablist" aria-label="Workload">
       <button role="tab" class="wl-tab active" data-workload="cold" aria-selected="true">Cold start</button>
       <button role="tab" class="wl-tab" data-workload="multiturn" aria-selected="false">Multi-turn session</button>
-      <button role="tab" class="wl-tab" data-workload="restore" aria-selected="false">Restore after handoff</button>
+      <button role="tab" class="wl-tab" data-workload="restore" aria-selected="false">Repeated request</button>
     </div>
     <p class="workload-desc" id="workloadDesc"></p>
 
@@ -183,8 +184,11 @@
     </div>
 
     <h2 id="limits">Committed limits</h2>
-    <p>These are not measurements. They are the bounds the DPM runtime enforces on its own artifacts, taken from
-    the constants in <code>runtime/dpm</code>, and they cap what any measured footprint can reach.</p>
+    <p>These are not measurements. They are the bounds the DPM runtime enforces on <b>individual</b> fields and
+    artifacts, taken from the constants in <code>runtime/dpm</code>. They bound the size of any single artifact;
+    they do <b>not</b> cap total storage. The event log appends a record per turn and the replay catalog holds one
+    winner per request key, and neither collection has a total-size limit here, so a long-running deployment can
+    exceed any figure in this table many times over.</p>
 
     <table class="api-table">
       <thead><tr><th>Constant</th><th>Value</th><th>Bounds</th></tr></thead>
@@ -203,26 +207,51 @@
     </table>
 
     <h2 id="reproduce">Producing the numbers</h2>
-    <p>The six <code>BenchmarkInfo</code> values in both columns come from the same command, run against two
-    builds: a build of upstream LiteRT-LM for the control, and a build of this fork for the right-hand column.
-    Use the same <code>--prefill-tokens</code> and <code>--decode-tokens</code> for both, and write the results
-    into <code>site/assets/benchmarks.json</code>.</p>
+    <p>The control column comes from <code>litert-lm benchmark</code>:</p>
 
     <pre><code>litert-lm benchmark \
   gemma-4-E4B-it.litertlm \
-  --backend=gpu \
   --prefill-tokens=256 \
   --decode-tokens=256 \
   --runs=5</code></pre>
 
-    <p><code>--runs</code> is the number of benchmarking iterations to run and average. A warmup run precedes
-    the measured runs unless <code>--skip-warmup</code> is passed. Record the backend, the device, and the
-    activation data type alongside the numbers; without them the two columns are not comparable.</p>
+    <p>A warmup run precedes the measured runs unless <code>--skip-warmup</code> is passed. Record the backend,
+    the device, and the activation data type alongside the numbers; without them the two columns are not
+    comparable.</p>
+
+    <p><code>--runs</code> is documented as the number of iterations to run and average, but the aggregation is
+    not uniform across the six fields, and the difference matters when reading a result:</p>
+
+    <table class="api-table">
+      <thead><tr><th>Field</th><th>Aggregation across <code>--runs</code></th></tr></thead>
+      <tbody>
+        <tr><td><code>time_to_first_token_in_second</code></td><td>Mean of all runs</td></tr>
+        <tr><td><code>last_prefill_tokens_per_second</code></td><td>Mean of all runs</td></tr>
+        <tr><td><code>last_decode_tokens_per_second</code></td><td>Mean of all runs</td></tr>
+        <tr><td><code>init_time_in_second</code></td><td><b>First run only</b></td></tr>
+        <tr><td><code>last_prefill_token_count</code></td><td><b>Final run only</b></td></tr>
+        <tr><td><code>last_decode_token_count</code></td><td><b>Final run only</b></td></tr>
+      </tbody>
+    </table>
+
+    <div class="callout warn">
+      <div class="callout-title">There is no DPM benchmark harness</div>
+      <p>The right-hand column has no command behind it yet, which is the substantive reason this page has no
+      numbers. <code>litert-lm benchmark</code> constructs an ordinary engine and session and never calls into
+      <code>runtime/dpm</code>, so running it against a build of this fork measures the same code path as the
+      control — it would <b>not</b> measure per-turn capture, log append, or catalog lookup, and pasting its
+      output into the <code>dpm</code> column would mislabel it.</p>
+      <p>Producing the right-hand column requires a DPM-aware harness that drives turns through
+      <code>dpm_main</code> (or the <code>DPMEngine</code> API) and reports the same six fields. That harness does
+      not exist in this repository. Until it does, the <code>dpm</code> objects in
+      <code>benchmarks.json</code> should stay <code>null</code>.</p>
+    </div>
 
     <h3>Collecting the footprint figures</h3>
-    <p>The footprint figures are not produced by <code>litert-lm benchmark</code>, which does not write DPM
-    artifacts. Take them by running turns through <code>dpm_main</code> against an empty
-    <code>--storage_root</code> and measuring what the run leaves on disk.</p>
+    <p>Footprint is measured per artifact kind, not as a directory total — one aggregate size cannot separate
+    capsules, restore evidence, receipts, and per-turn event-log bytes. Run a known number of turns into an empty
+    <code>--storage_root</code>, then measure each path on its own and divide by the turn count where the row is
+    per-turn.</p>
 
     <pre><code>dpm_main \
   --model_path=gemma-4-E4B-it.litertlm \
@@ -232,20 +261,16 @@
   --operation_id=turn-01 \
   --input="..."
 
-du -sb ./dpm ./dpm/replay-catalog</code></pre>
-
-    <div class="callout warn">
-      <div class="callout-title">Not yet automated</div>
-      <p>There is no committed script that runs both builds and writes <code>benchmarks.json</code>. Until there
-      is, the numbers on this page have to be collected by hand and pasted into the data file, which is the main
-      reason it is still empty.</p>
-    </div>
+# size each artifact kind separately; do not nest paths in one du call,
+# because a parent total already absorbs its children
+find ./dpm -type f -printf '%s\t%P\n' | sort -k2</code></pre>
 
     <div class="callout note">
       <div class="callout-title">Data file</div>
       <p>Each workload in <code>assets/benchmarks.json</code> holds a <code>stock</code> and a <code>dpm</code>
       object keyed by the <code>BenchmarkInfo</code> field names above. A field left as <code>null</code> renders
-      as <code>—</code>, so a partially completed run is still publishable.</p>
+      as <code>—</code>, so a partially completed run is still publishable. Record the environment too: it is
+      rendered above both columns, and an unrecorded environment is shown as such rather than assumed.</p>
     </div>
 
     <h2 id="next">Next steps</h2>
