@@ -35,12 +35,34 @@
     return typeof v === 'number' ? v.toFixed(2) + '×' : EMPTY;
   }
 
+  // Cell ids are path-like (e.g. "growing-memory/recall-8-facts"); the
+  // operation name that maps to a friendly label is a field on the cell.
   function cellTitle(id, cell) {
-    var base = CELL_LABELS[id] || id;
+    var base = (cell && CELL_LABELS[cell.operation]) || id;
     if (cell && cell.axis_name && cell.axis_value !== undefined) {
-      return base + ' · ' + cell.axis_name + ' ' + cell.axis_value;
+      return base + ' · ' + cell.axis_name.replace(/_/g, ' ') + ' ' + cell.axis_value;
     }
     return base;
+  }
+
+  // Lexicographic order would list every recall before the remember turn it
+  // depends on. Order by journey, then position along the axis, then
+  // remember-before-recall.
+  function journeyOrder(byCell) {
+    var scenarioRank = { 'fixed-memory': 0, 'growing-memory': 1 };
+    return Object.keys(byCell).sort(function (a, b) {
+      var ca = byCell[a] || {}, cb = byCell[b] || {};
+      var sa = scenarioRank[a.split('/')[0]], sb = scenarioRank[b.split('/')[0]];
+      if (sa === undefined) sa = 99;
+      if (sb === undefined) sb = 99;
+      if (sa !== sb) return sa - sb;
+      var va = Number(ca.axis_value), vb = Number(cb.axis_value);
+      if (va !== vb && !isNaN(va) && !isNaN(vb)) return va - vb;
+      var oa = ca.operation === 'remember_fact' ? 0 : 1;
+      var ob = cb.operation === 'remember_fact' ? 0 : 1;
+      if (oa !== ob) return oa - ob;
+      return a < b ? -1 : 1;
+    });
   }
 
   // Bars are drawn against the slowest arm in the row, so a row with no
@@ -57,7 +79,7 @@
 
   function renderCells(data) {
     var byCell = data.summary_by_cell || {};
-    var ids = Object.keys(byCell).sort();
+    var ids = journeyOrder(byCell);
     cellsEl.textContent = '';
 
     if (!ids.length) {
@@ -121,21 +143,35 @@
     reveal(cellsEl);
   }
 
+  // A passing receipt deliberately records these as false. They describe how
+  // the comparison was configured, not a control that failed.
+  var SETTINGS_NOT_ASSERTIONS = {
+    exact_measured_output_bytes_required_to_match: true,
+    prompt_template_applied: true,
+    cache_mode: true,
+    unmeasured_stock_filler_output_divergences: true
+  };
+
   function renderChecks(data) {
     var el = document.getElementById('checkRows');
     if (!el) return;
-    var groups = [
-      ['Verification', data.verification || {}],
-      ['Fairness controls', data.fairness_controls || {}]
-    ];
     el.textContent = '';
-    groups.forEach(function (g) {
+
+    [['Verification', data.verification || {}],
+     ['Fairness controls', data.fairness_controls || {}]].forEach(function (g) {
+      var asserts = [], settings = [];
+      Object.keys(g[1]).forEach(function (k) {
+        (SETTINGS_NOT_ASSERTIONS[k] || typeof g[1][k] !== 'boolean'
+          ? settings : asserts).push(k);
+      });
+
       var h = document.createElement('h3');
       h.textContent = g[0];
       el.appendChild(h);
+
       var list = document.createElement('div');
       list.className = 'check-list';
-      Object.keys(g[1]).forEach(function (k) {
+      asserts.forEach(function (k) {
         var v = g[1][k];
         var state = v === true ? 'good' : (v === false ? 'bad' : 'neutral');
         var mark = v === true ? '✓' : (v === false ? '✗' : '—');
@@ -143,6 +179,16 @@
         row.className = 'check-row';
         row.innerHTML = '<span class="chip ' + state + '">' + mark + '</span>' +
                         '<code>' + k + '</code>';
+        list.appendChild(row);
+      });
+      settings.forEach(function (k) {
+        var v = g[1][k];
+        var shown = (v === null || v === undefined) ? EMPTY : String(v);
+        var row = document.createElement('div');
+        row.className = 'check-row';
+        row.innerHTML = '<span class="chip neutral">set</span>' +
+                        '<code>' + k + '</code>' +
+                        '<span class="check-value">' + shown + '</span>';
         list.appendChild(row);
       });
       el.appendChild(list);
