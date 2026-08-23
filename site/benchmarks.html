@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmarks&nbsp;&nbsp;|&nbsp;&nbsp;LiteRT-LMx</title>
+<meta name="description" content="Side-by-side benchmark view comparing stock LiteRT-LM against the DPM fork: initialization, time to first token, prefill and decode throughput, and the committed size limits of the DPM runtime.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./assets/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a73e8'/%3E%3Cpath d='M9 21V11h3.1v7.4h5.2V21H9zm11.4 0V11H23v10h-2.6z' fill='%23fff'/%3E%3C/svg%3E">
+</head>
+<body>
+
+<a class="skip" href="#content">Skip to main content</a>
+
+<header class="devsite-header">
+  <div class="header-row">
+    <button class="hamburger" id="navToggle" aria-label="Open navigation menu" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+    </button>
+    <a class="brand" href="./index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.8 3.8-6.8 3.8L5.2 8.1 12 4.3zM5 9.8l6 3.4v7.1l-6-3.3V9.8zm8 10.5v-7.1l6-3.4v7.2l-6 3.3z"/></svg>
+      </span>
+      <span class="brand-text"><b>Google AI Edge</b></span>
+    </a>
+    <nav class="header-tabs" aria-label="Section">
+      <a href="#">Models</a>
+      <a href="#">LiteRT</a>
+      <a class="active" href="./index.html">LiteRT-LM</a>
+      <a href="#">MediaPipe</a>
+    </nav>
+    <div class="header-actions">
+      <div class="searchbox">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+        <input type="search" placeholder="Search" aria-label="Search documentation">
+      </div>
+      <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark mode">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.39 5.39 0 0 1 12 3z"/></svg>
+      </button>
+      <a class="btn-github" href="https://github.com/maceip/litert-lmx">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <aside class="sidebar" id="sidebar" aria-label="Documentation navigation">
+    <nav>
+      <a class="nav-item" href="./index.html">Home</a>
+      <a class="nav-item" href="./index.html">Overview</a>
+
+      <div class="nav-group open">
+        <button class="nav-group-title" aria-expanded="true">Deterministic Projection Memory
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+        </button>
+        <div class="nav-group-items">
+          <a class="nav-item sub" href="./index.html#content">In practice</a>
+          <a class="nav-item sub" href="./index.html#scenario-redteam">Red team reproducibility</a>
+          <a class="nav-item sub" href="./index.html#scenario-blueteam">Shift handoff</a>
+          <a class="nav-item sub" href="./index.html#scenario-audit">Audit and verification</a>
+          <a class="nav-item sub current" href="./benchmarks.html" aria-current="page">Benchmarks</a>
+          <a class="nav-item sub" href="./index.html#surface">Runtime surface</a>
+        </div>
+      </div>
+
+      <div class="nav-group">
+        <button class="nav-group-title" aria-expanded="false">CLI
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+        </button>
+        <div class="nav-group-items">
+          <a class="nav-item sub" href="#">Installation</a>
+          <a class="nav-item sub" href="#">Usage</a>
+          <a class="nav-item sub" href="#">Configuration</a>
+          <a class="nav-item sub" href="#">Model management</a>
+        </div>
+      </div>
+
+      <div class="nav-group">
+        <button class="nav-group-title" aria-expanded="false">API
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+        </button>
+        <div class="nav-group-items">
+          <a class="nav-item sub" href="#">Python</a>
+          <a class="nav-item sub" href="#">Kotlin</a>
+          <a class="nav-item sub" href="#">Swift</a>
+          <a class="nav-item sub" href="#">Web JavaScript</a>
+          <a class="nav-item sub" href="#">Cross-platform C++</a>
+        </div>
+      </div>
+
+      <a class="nav-item" href="#">Models</a>
+      <a class="nav-item" href="#">Tutorials</a>
+    </nav>
+  </aside>
+
+  <main id="content" class="content">
+
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="#">Google AI Edge</a><span>›</span><a href="./index.html">LiteRT-LM</a><span>›</span><span>Benchmarks</span>
+    </nav>
+
+    <h1>Benchmarks</h1>
+
+    <p class="lede">This page compares unmodified LiteRT-LM against the DPM fork on the same model, the same
+    backend, and the same decode configuration, using the metrics the benchmark harness already reports. The
+    left column is the control; the right column is the fork.</p>
+
+    <div class="callout warn" id="data-state">
+      <div class="callout-title">Measurement status</div>
+      <p><b>No measurement results are committed to this repository.</b> The tables and charts below are wired to
+      <code>assets/benchmarks.json</code>, which currently holds no values; every figure renders as
+      <code>—</code> until a run populates it. The metric definitions, the committed size limits, and the commands
+      that produce each number are accurate as written — the numbers themselves are not filled in, and nothing on
+      this page should be read as a measured result.</p>
+    </div>
+
+    <h2 id="metrics">What is measured</h2>
+    <p>Both harnesses report the same six values through <code>BenchmarkInfo</code>. The definitions below are the
+    ones carried by the API itself.</p>
+
+    <table class="api-table">
+      <thead><tr><th>Field</th><th>Definition</th><th>Unit</th></tr></thead>
+      <tbody>
+        <tr><td><code>init_time_in_second</code></td><td>The time to initialize the engine and the conversation.</td><td>s</td></tr>
+        <tr><td><code>time_to_first_token_in_second</code></td><td>The time to the first token.</td><td>s</td></tr>
+        <tr><td><code>last_prefill_token_count</code></td><td>The number of tokens in the last prefill.</td><td>tokens</td></tr>
+        <tr><td><code>last_prefill_tokens_per_second</code></td><td>The number of tokens processed per second in the last prefill.</td><td>tokens/s</td></tr>
+        <tr><td><code>last_decode_token_count</code></td><td>The number of tokens in the last decode.</td><td>tokens</td></tr>
+        <tr><td><code>last_decode_tokens_per_second</code></td><td>The number of tokens processed per second in the last decode.</td><td>tokens/s</td></tr>
+      </tbody>
+    </table>
+
+    <div class="callout note">
+      <div class="callout-title">Why the fork is expected to differ</div>
+      <p>DPM does not change the model, the delegate, or the sampler, so decode throughput is the metric least
+      likely to move. The metrics it is expected to affect are the ones tied to establishing a turn: a restored
+      session reuses a capsule instead of prefilling the whole conversation, which acts on prefill token count and
+      on time to first token; capture and receipt writing add work at the end of a turn. Whether those effects are
+      net positive on a given device is what a run on this page is meant to settle.</p>
+    </div>
+
+    <h2 id="scenarios">Workloads</h2>
+    <p>Three workloads are defined, because capture cost and restore benefit do not show up in the same run.
+    Select one to change both columns.</p>
+
+    <div class="workload-tabs" role="tablist" aria-label="Workload">
+      <button role="tab" class="wl-tab active" data-workload="cold" aria-selected="true">Cold start</button>
+      <button role="tab" class="wl-tab" data-workload="multiturn" aria-selected="false">Multi-turn session</button>
+      <button role="tab" class="wl-tab" data-workload="restore" aria-selected="false">Restore after handoff</button>
+    </div>
+    <p class="workload-desc" id="workloadDesc"></p>
+
+    <!-- ============ the two-column comparison ============ -->
+    <div class="bench-stage" id="benchStage">
+      <div class="bench-head">
+        <div class="bench-col-head">
+          <span class="pane-badge stock">Stock LiteRT-LM</span>
+          <span class="pane-model" id="benchModelL">gemma-4-E4B-it · gpu</span>
+        </div>
+        <div class="bench-metric-head">Metric</div>
+        <div class="bench-col-head right">
+          <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
+          <span class="pane-model" id="benchModelR">gemma-4-E4B-it · gpu</span>
+        </div>
+      </div>
+      <div class="bench-rows" id="benchRows"></div>
+    </div>
+
+    <h2 id="footprint">Durable footprint</h2>
+    <p>The fork writes artifacts the control does not: a capsule per turn, restore evidence, and a receipt. These
+    are the values a deployment has to size storage against.</p>
+
+    <div class="bench-stage" id="footprintStage">
+      <div class="bench-head">
+        <div class="bench-col-head"><span class="pane-badge stock">Stock LiteRT-LM</span></div>
+        <div class="bench-metric-head">Artifact</div>
+        <div class="bench-col-head right"><span class="pane-badge dpm">LiteRT-LMx · DPM</span></div>
+      </div>
+      <div class="bench-rows" id="footprintRows"></div>
+    </div>
+
+    <h2 id="limits">Committed limits</h2>
+    <p>These are not measurements. They are the bounds the DPM runtime enforces on its own artifacts, taken from
+    the constants in <code>runtime/dpm</code>, and they cap what any measured footprint can reach.</p>
+
+    <table class="api-table">
+      <thead><tr><th>Constant</th><th>Value</th><th>Bounds</th></tr></thead>
+      <tbody>
+        <tr><td><code>kMaximumCanonicalReplayContractBytes</code></td><td>16 KiB</td><td>Request contract stored per catalog key</td></tr>
+        <tr><td><code>kMaximumCanonicalReplayOutputBytes</code></td><td>64 MiB</td><td>Canonical output stored per catalog key</td></tr>
+        <tr><td><code>kMaximumCapsuleEvidenceEnvelopeBytes</code></td><td>8 GiB</td><td>Capsule evidence envelope</td></tr>
+        <tr><td><code>kMaximumCapsuleEvidencePrefillChunks</code></td><td>65,536</td><td>Prefill chunks recorded per capsule</td></tr>
+        <tr><td><code>kMaximumCapsuleEvidencePrefillTextBytes</code></td><td>16 MiB</td><td>Prefill text recorded per capsule</td></tr>
+        <tr><td><code>kMaximumCapsuleEvidenceTokenIds</code></td><td>1,000,000</td><td>Token IDs recorded per capsule</td></tr>
+        <tr><td><code>kMaximumCapsuleEvidenceGenerationTokens</code></td><td>1,000,000</td><td>Generation tokens recorded per capsule</td></tr>
+        <tr><td><code>kMaximumCapsuleEvidenceShapeInvocations</code></td><td>1,000,000</td><td>Shape invocations recorded per capsule</td></tr>
+        <tr><td><code>kMaximumCapsuleEvidenceLogIdBytes</code></td><td>16 KiB</td><td>Event log identifier</td></tr>
+        <tr><td><code>kMaximumCapsuleEvidenceKeyIdBytes</code></td><td>1 KiB</td><td>Key identifier</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="reproduce">Producing the numbers</h2>
+    <p>The six <code>BenchmarkInfo</code> values in both columns come from the same command, run against two
+    builds: a build of upstream LiteRT-LM for the control, and a build of this fork for the right-hand column.
+    Use the same <code>--prefill-tokens</code> and <code>--decode-tokens</code> for both, and write the results
+    into <code>site/assets/benchmarks.json</code>.</p>
+
+    <pre><code>litert-lm benchmark \
+  gemma-4-E4B-it.litertlm \
+  --backend=gpu \
+  --prefill-tokens=256 \
+  --decode-tokens=256 \
+  --runs=5</code></pre>
+
+    <p><code>--runs</code> is the number of benchmarking iterations to run and average. A warmup run precedes
+    the measured runs unless <code>--skip-warmup</code> is passed. Record the backend, the device, and the
+    activation data type alongside the numbers; without them the two columns are not comparable.</p>
+
+    <h3>Collecting the footprint figures</h3>
+    <p>The footprint figures are not produced by <code>litert-lm benchmark</code>, which does not write DPM
+    artifacts. Take them by running turns through <code>dpm_main</code> against an empty
+    <code>--storage_root</code> and measuring what the run leaves on disk.</p>
+
+    <pre><code>dpm_main \
+  --model_path=gemma-4-E4B-it.litertlm \
+  --storage_root=./dpm \
+  --log_id=bench \
+  --case_id=bench-01 \
+  --operation_id=turn-01 \
+  --input="..."
+
+du -sb ./dpm ./dpm/replay-catalog</code></pre>
+
+    <div class="callout warn">
+      <div class="callout-title">Not yet automated</div>
+      <p>There is no committed script that runs both builds and writes <code>benchmarks.json</code>. Until there
+      is, the numbers on this page have to be collected by hand and pasted into the data file, which is the main
+      reason it is still empty.</p>
+    </div>
+
+    <div class="callout note">
+      <div class="callout-title">Data file</div>
+      <p>Each workload in <code>assets/benchmarks.json</code> holds a <code>stock</code> and a <code>dpm</code>
+      object keyed by the <code>BenchmarkInfo</code> field names above. A field left as <code>null</code> renders
+      as <code>—</code>, so a partially completed run is still publishable.</p>
+    </div>
+
+    <h2 id="next">Next steps</h2>
+    <div class="card-row">
+      <a class="doc-card" href="./index.html">
+        <h3>DPM in practice</h3>
+        <p>Three field scenarios shown side by side against the same model.</p>
+      </a>
+      <a class="doc-card" href="https://github.com/maceip/litert-lmx/tree/main/runtime/dpm">
+        <h3>DPM runtime</h3>
+        <p>Capsules, catalogs, receipts, and the repositories that back them.</p>
+      </a>
+      <a class="doc-card" href="https://github.com/maceip/litert-lmx/blob/main/python/litert_lm/benchmark.py">
+        <h3>Benchmark harness</h3>
+        <p>The source of every field reported on this page.</p>
+      </a>
+    </div>
+
+    <footer class="page-foot">
+      <p>A fork of <a href="https://github.com/google-ai-edge/LiteRT-LM">google-ai-edge/LiteRT-LM</a>. Not affiliated
+      with or endorsed by Google.</p>
+    </footer>
+  </main>
+
+  <aside class="toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <a href="#metrics">What is measured</a>
+    <a href="#scenarios">Workloads</a>
+    <a href="#footprint">Durable footprint</a>
+    <a href="#limits">Committed limits</a>
+    <a href="#reproduce">Producing the numbers</a>
+    <a href="#next">Next steps</a>
+  </aside>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<script src="./assets/app.js"></script>
+<script src="./assets/bench.js"></script>
+</body>
+</html>

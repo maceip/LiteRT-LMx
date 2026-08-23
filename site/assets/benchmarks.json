@@ -1,0 +1,97 @@
+{
+  "_comment": "Populate the six BenchmarkInfo fields from `litert-lm benchmark` run against an upstream build (stock) and against a build of this fork (dpm). Collect `footprint` by running turns through dpm_main against an empty --storage_root and measuring what is left on disk. Any field left null renders as an em dash. Record device, backend and activation data type in `environment` so the two columns stay comparable.",
+  "environment": {
+    "model": null,
+    "backend": null,
+    "device": null,
+    "activation_data_type": null,
+    "prefill_tokens": null,
+    "decode_tokens": null,
+    "runs": null,
+    "measured_at": null
+  },
+  "workloads": {
+    "cold": {
+      "label": "Cold start",
+      "description": "A single turn from a fresh process. The engine and conversation are initialized, one prompt is prefilled, and one response is decoded. Nothing is restored on either side.",
+      "stock": {
+        "init_time_in_second": null,
+        "time_to_first_token_in_second": null,
+        "last_prefill_token_count": null,
+        "last_prefill_tokens_per_second": null,
+        "last_decode_token_count": null,
+        "last_decode_tokens_per_second": null
+      },
+      "dpm": {
+        "init_time_in_second": null,
+        "time_to_first_token_in_second": null,
+        "last_prefill_token_count": null,
+        "last_prefill_tokens_per_second": null,
+        "last_decode_token_count": null,
+        "last_decode_tokens_per_second": null
+      }
+    },
+    "multiturn": {
+      "label": "Multi-turn session",
+      "description": "A session carried across many turns in one process. Both columns keep the conversation in memory; the fork additionally captures a checkpoint and writes a receipt on every turn, so this workload shows the cost of capture rather than the benefit of restore.",
+      "stock": {
+        "init_time_in_second": null,
+        "time_to_first_token_in_second": null,
+        "last_prefill_token_count": null,
+        "last_prefill_tokens_per_second": null,
+        "last_decode_token_count": null,
+        "last_decode_tokens_per_second": null
+      },
+      "dpm": {
+        "init_time_in_second": null,
+        "time_to_first_token_in_second": null,
+        "last_prefill_token_count": null,
+        "last_prefill_tokens_per_second": null,
+        "last_decode_token_count": null,
+        "last_decode_tokens_per_second": null
+      }
+    },
+    "restore": {
+      "label": "Restore after handoff",
+      "description": "A new process continues a session that a previous process started. The control has no state to restore and must prefill the whole conversation from text; the fork restores the capsule and prefills only its own position delta.",
+      "stock": {
+        "init_time_in_second": null,
+        "time_to_first_token_in_second": null,
+        "last_prefill_token_count": null,
+        "last_prefill_tokens_per_second": null,
+        "last_decode_token_count": null,
+        "last_decode_tokens_per_second": null
+      },
+      "dpm": {
+        "init_time_in_second": null,
+        "time_to_first_token_in_second": null,
+        "last_prefill_token_count": null,
+        "last_prefill_tokens_per_second": null,
+        "last_decode_token_count": null,
+        "last_decode_tokens_per_second": null
+      }
+    }
+  },
+  "footprint": {
+    "session_checkpoint_capsule": {
+      "stock": null,
+      "dpm": null
+    },
+    "capsule_restore_evidence": {
+      "stock": null,
+      "dpm": null
+    },
+    "turn_receipt": {
+      "stock": null,
+      "dpm": null
+    },
+    "event_log_per_turn": {
+      "stock": null,
+      "dpm": null
+    },
+    "canonical_replay_entry": {
+      "stock": null,
+      "dpm": null
+    }
+  }
+}
