@@ -178,8 +178,13 @@ class DPMAgentRuntime {
  public:
   virtual ~DPMAgentRuntime() = default;
 
-  // This identity is owned by the loaded runtime, not supplied by DPM callers.
-  virtual const SessionHandoffIdentity& GetSessionHandoffIdentity() const = 0;
+  // The model artifact identity is required for ordinary inference and is
+  // independent of the selected execution backend.
+  virtual const Hash256& GetModelArtifactHash() const = 0;
+  // Complete backend/profile identity is optional for ordinary inference and
+  // required only by exact-output and capsule-restoration paths.
+  virtual std::optional<SessionHandoffIdentity> GetQualifiedBackendIdentity()
+      const = 0;
   // Read-only generation preflight. This is deliberately separate from
   // capsule support so WinnerReplay capability discovery can revalidate the
   // loaded Engine without requiring handoff support.
@@ -187,6 +192,10 @@ class DPMAgentRuntime {
     return absl::UnimplementedError(
         "DPM agent runtime does not expose generation support preflight.");
   }
+  // True only when this adapter pins the loaded runtime to a compatible,
+  // deterministic CPU token-selection contract. It says nothing about
+  // capsule serializability and must never gate ordinary structured memory.
+  virtual bool HasDeterministicCpuTokenSelection() const { return false; }
   // Must validate the fully resolved loaded session profile without creating
   // durable DPM input. A profile that cannot export and restore a complete
   // capsule fails here rather than trapping a milestone retry after inference.

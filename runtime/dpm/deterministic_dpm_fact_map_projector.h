@@ -24,7 +24,6 @@
 #include "runtime/dpm/dpm_engine.h"
 #include "runtime/dpm/dpm_fact_map.h"
 #include "runtime/dpm/dpm_replay_executor.h"
-#include "runtime/engine/session_handoff.h"
 #include "runtime/platform/hash/hasher.h"
 
 namespace litert::lm {
@@ -61,7 +60,7 @@ absl::StatusOr<Hash256> ComputeDeterministicDPMFactMapProjectorConfigHash(
 //
 // The catalog authenticates and durably replays the result for the existing
 // CanonicalWinnerReplay product contract. It is not needed to make the fold
-// deterministic: cold catalogs given the same authoritative prefix, runtime
+// deterministic: cold catalogs given the same authoritative prefix, model
 // identity, implementation artifact, and configuration produce identical
 // projected-memory and manifest identities.
 class DeterministicDPMFactMapProjector final : public DPMProjectionProvider {
@@ -69,7 +68,7 @@ class DeterministicDPMFactMapProjector final : public DPMProjectionProvider {
   static absl::StatusOr<std::unique_ptr<DeterministicDPMFactMapProjector>>
   Create(DPMEventLog* authoritative_log,
          CanonicalWinnerReplayCatalog* replay_catalog,
-         SessionHandoffIdentity runtime_identity,
+         Hash256 model_artifact_hash,
          DeterministicDPMFactMapProjectorConfig config);
 
   absl::Status ValidateSupport() const override;
@@ -79,18 +78,18 @@ class DeterministicDPMFactMapProjector final : public DPMProjectionProvider {
       const DPMProjectionRequest& request) override;
 
   const Hash256& GetConfigHash() const { return config_hash_; }
-  const SessionHandoffIdentity& GetRuntimeIdentity() const {
-    return runtime_identity_;
+  const Hash256& GetModelArtifactHash() const {
+    return model_artifact_hash_;
   }
 
  private:
   DeterministicDPMFactMapProjector(
       DPMEventLog* authoritative_log,
       CanonicalWinnerReplayCatalog* replay_catalog,
-      SessionHandoffIdentity runtime_identity,
+      Hash256 model_artifact_hash,
       DeterministicDPMFactMapProjectorConfig config, Hash256 config_hash)
       : authoritative_log_(authoritative_log),
-        runtime_identity_(runtime_identity),
+        model_artifact_hash_(model_artifact_hash),
         config_(config),
         config_hash_(config_hash),
         replay_executor_(replay_catalog) {}
@@ -99,7 +98,7 @@ class DeterministicDPMFactMapProjector final : public DPMProjectionProvider {
       const DPMProjectionRequest& request) const;
 
   DPMEventLog* const authoritative_log_;
-  const SessionHandoffIdentity runtime_identity_;
+  const Hash256 model_artifact_hash_;
   const DeterministicDPMFactMapProjectorConfig config_;
   const Hash256 config_hash_;
   CanonicalWinnerReplayExecutor replay_executor_;

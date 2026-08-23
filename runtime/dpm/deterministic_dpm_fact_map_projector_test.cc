@@ -28,7 +28,6 @@
 #include "runtime/dpm/dpm_engine.h"
 #include "runtime/dpm/dpm_event_log.h"
 #include "runtime/dpm/dpm_replay_mode.h"
-#include "runtime/engine/session_handoff.h"
 #include "runtime/platform/hash/hasher.h"
 #include "runtime/platform/hash/sha256_hasher.h"
 
@@ -119,13 +118,7 @@ class MemoryWinnerCatalog final : public CanonicalWinnerReplayCatalog {
   mutable int get_hit_count_ = 0;
 };
 
-SessionHandoffIdentity TestRuntimeIdentity() {
-  return SessionHandoffIdentity{
-      .model_artifact_hash = Digest("model"),
-      .runtime_artifact_hash = Digest("runtime"),
-      .inference_profile_hash = Digest("profile"),
-  };
-}
+Hash256 TestModelArtifactHash() { return Digest("model"); }
 
 DPMLogSnapshot TestSnapshot() {
   DPMLogSnapshot snapshot{
@@ -187,10 +180,10 @@ TEST(DeterministicDPMFactMapProjectorTest,
   };
 
   auto first_or = DeterministicDPMFactMapProjector::Create(
-      &log, &first_catalog, TestRuntimeIdentity(), config);
+      &log, &first_catalog, TestModelArtifactHash(), config);
   ASSERT_TRUE(first_or.ok()) << first_or.status();
   auto second_or = DeterministicDPMFactMapProjector::Create(
-      &log, &second_catalog, TestRuntimeIdentity(), config);
+      &log, &second_catalog, TestModelArtifactHash(), config);
   ASSERT_TRUE(second_or.ok()) << second_or.status();
 
   DPMProjectionRequest request{
@@ -235,7 +228,7 @@ TEST(DeterministicDPMFactMapProjectorTest,
       .replay_token_bound = 32,
   };
   auto projector_or = DeterministicDPMFactMapProjector::Create(
-      &log, &catalog, TestRuntimeIdentity(), config);
+      &log, &catalog, TestModelArtifactHash(), config);
   ASSERT_TRUE(projector_or.ok()) << projector_or.status();
   DPMProjectionRequest request{
       .log = TypedFactSnapshot(),
@@ -262,6 +255,26 @@ TEST(DeterministicDPMFactMapProjectorTest,
   ASSERT_TRUE(first_hash.ok()) << first_hash.status();
   ASSERT_TRUE(second_hash.ok()) << second_hash.status();
   EXPECT_NE(*first_hash, *second_hash);
+}
+
+TEST(DeterministicDPMFactMapProjectorTest,
+     AdvertisesStructuredMemoryWithoutClaimingTokenSelection) {
+  FixedEventLog log(TestSnapshot());
+  MemoryWinnerCatalog catalog;
+  DeterministicDPMFactMapProjectorConfig config{
+      .implementation_artifact_hash = Digest("same-dpm-binary"),
+      .replay_token_bound = 32,
+  };
+  auto projector_or = DeterministicDPMFactMapProjector::Create(
+      &log, &catalog, TestModelArtifactHash(), config);
+  ASSERT_TRUE(projector_or.ok()) << projector_or.status();
+
+  auto capabilities_or = (*projector_or)->GetCapabilities();
+  ASSERT_TRUE(capabilities_or.ok()) << capabilities_or.status();
+  EXPECT_TRUE(capabilities_or->deterministic_structured_memory);
+  EXPECT_FALSE(capabilities_or->deterministic_cpu_token_selection);
+  EXPECT_EQ(capabilities_or->model_artifact_hash, TestModelArtifactHash());
+  EXPECT_FALSE(capabilities_or->qualified_backend_identity.has_value());
 }
 
 }  // namespace

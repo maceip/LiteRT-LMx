@@ -144,6 +144,9 @@ class CanonicalWinnerDPMProjectionRuntime final
         replay_executor_(catalog) {}
 
   absl::Status ValidateSupport(DPMReplayStage expected_stage) const override;
+  const Hash256& GetModelArtifactHash() const override {
+    return runtime_identity_.model_artifact_hash;
+  }
   absl::StatusOr<CanonicalWinnerGeneratedCandidate> Generate(
       const DPMCanonicalReplayRequest& request) override;
 

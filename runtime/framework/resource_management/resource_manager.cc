@@ -924,7 +924,7 @@ ResourceManager::GetExactProcessedTokenHistory(
   }
   ABSL_ASSIGN_OR_RETURN(const int vocabulary_size, executor->GetVocabSize());
   ABSL_ASSIGN_OR_RETURN(ProcessedTokens::Snapshot snapshot,
-                        processed_tokens->ExportSnapshot());
+                        processed_tokens->ExportTokenIdSnapshot());
   ABSL_RETURN_IF_ERROR(ProcessedTokens::ValidateSnapshotTokenIds(
       snapshot, vocabulary_size));
   if (snapshot.processed_token_ids.size() != 1) {

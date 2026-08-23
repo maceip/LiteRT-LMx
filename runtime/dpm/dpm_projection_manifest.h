@@ -23,7 +23,6 @@
 #include "absl/status/status.h"  // from @com_google_absl
 #include "absl/status/statusor.h"  // from @com_google_absl
 #include "runtime/dpm/dpm_replay_mode.h"
-#include "runtime/engine/session_handoff.h"
 #include "runtime/platform/hash/hasher.h"
 
 namespace litert::lm {
@@ -36,8 +35,9 @@ inline constexpr uint32_t kMaximumDPMProjectionExactLogitFrames = 65'536;
 
 // Content-addressed description of one DPM projection result under an explicit
 // replay guarantee. The raw event log remains authoritative. This object names
-// a disposable projection derived from an exact log prefix and an Engine-owned
-// runtime identity; it is never a replacement source of memory truth.
+// a disposable projection derived from an exact log prefix and a verified
+// model artifact; it is never a replacement source of memory truth. Delegate
+// identity is intentionally reserved for exact-profile or capsule evidence.
 struct DPMProjectionManifest {
   static constexpr uint32_t kFormatVersion = 1;
 
@@ -61,7 +61,7 @@ struct DPMProjectionManifest {
 
   Hash256 correction_digest;
   Hash256 config_hash;
-  SessionHandoffIdentity runtime_identity;
+  Hash256 model_artifact_hash;
   Hash256 request_hash;
   Hash256 output_hash;
 

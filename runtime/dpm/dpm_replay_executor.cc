@@ -948,13 +948,12 @@ CanonicalWinnerReplayExecutor::Run(const DPMCanonicalReplayRequest& request,
     CanonicalWinnerReplayGenerator* generator) {
   ABSL_RETURN_IF_ERROR(ValidateDPMCanonicalReplayRequest(request));
   ABSL_RETURN_IF_ERROR(ValidateSupport(generator, request.stage));
-  const SessionHandoffIdentity runtime_identity =
-      generator->GetRuntimeIdentity();
+  const Hash256 model_artifact_hash = generator->GetModelArtifactHash();
   ABSL_ASSIGN_OR_RETURN(const Hash256 request_hash,
                         ComputeDPMCanonicalReplayRequestHash(request));
   CanonicalReplayKey key{
       .stage = request.stage,
-      .runtime_identity = runtime_identity,
+      .model_artifact_hash = model_artifact_hash,
       .canonical_request_hash = request_hash,
       .request_contract = request.request_contract,
   };
@@ -964,13 +963,13 @@ CanonicalWinnerReplayExecutor::Run(const DPMCanonicalReplayRequest& request,
   if (existing.ok()) {
     ABSL_RETURN_IF_ERROR(ValidateWinnerForKey(*existing, key));
     ABSL_RETURN_IF_ERROR(generator->ValidateSupport(request.stage));
-    if (generator->GetRuntimeIdentity() != runtime_identity) {
+    if (generator->GetModelArtifactHash() != model_artifact_hash) {
       return absl::FailedPreconditionError(
-          "WinnerReplay runtime identity changed during catalog lookup.");
+          "WinnerReplay model identity changed during catalog lookup.");
     }
     return CanonicalWinnerReplayExecution{
         .resolution = CanonicalWinnerResolution::kReplayed,
-        .runtime_identity = runtime_identity,
+        .model_artifact_hash = model_artifact_hash,
         .canonical_request_hash = request_hash,
         .canonical_output = existing->canonical_output,
         .canonical_output_hash = existing->canonical_output_hash,
@@ -991,9 +990,9 @@ CanonicalWinnerReplayExecutor::Run(const DPMCanonicalReplayRequest& request,
         "Canonical WinnerReplay generator returned an invalid candidate.");
   }
   ABSL_RETURN_IF_ERROR(generator->ValidateSupport(request.stage));
-  if (generator->GetRuntimeIdentity() != runtime_identity) {
+  if (generator->GetModelArtifactHash() != model_artifact_hash) {
     return absl::FailedPreconditionError(
-        "WinnerReplay runtime identity changed during generation.");
+        "WinnerReplay model identity changed during generation.");
   }
   CanonicalReplayCandidate catalog_candidate{
       .key = key,
@@ -1004,9 +1003,9 @@ CanonicalWinnerReplayExecutor::Run(const DPMCanonicalReplayRequest& request,
                         catalog_->Publish(catalog_candidate));
   ABSL_RETURN_IF_ERROR(ValidateWinnerForKey(published.winner, key));
   ABSL_RETURN_IF_ERROR(generator->ValidateSupport(request.stage));
-  if (generator->GetRuntimeIdentity() != runtime_identity) {
+  if (generator->GetModelArtifactHash() != model_artifact_hash) {
     return absl::FailedPreconditionError(
-        "WinnerReplay runtime identity changed during publication.");
+        "WinnerReplay model identity changed during publication.");
   }
   if (published.published &&
       (published.winner.canonical_output != candidate.canonical_output ||
@@ -1019,7 +1018,7 @@ CanonicalWinnerReplayExecutor::Run(const DPMCanonicalReplayRequest& request,
       .resolution = published.published
                         ? CanonicalWinnerResolution::kPublished
                         : CanonicalWinnerResolution::kLostPublishRace,
-      .runtime_identity = runtime_identity,
+      .model_artifact_hash = model_artifact_hash,
       .canonical_request_hash = request_hash,
       .canonical_output = published.winner.canonical_output,
       .canonical_output_hash = published.winner.canonical_output_hash,

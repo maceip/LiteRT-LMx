@@ -145,9 +145,7 @@ absl::Status ValidateManifestFields(const DPMProjectionManifest& manifest) {
   if (IsZeroHash(manifest.source_prefix_hash) ||
       IsZeroHash(manifest.correction_digest) ||
       IsZeroHash(manifest.config_hash) ||
-      IsZeroHash(manifest.runtime_identity.model_artifact_hash) ||
-      IsZeroHash(manifest.runtime_identity.runtime_artifact_hash) ||
-      IsZeroHash(manifest.runtime_identity.inference_profile_hash) ||
+      IsZeroHash(manifest.model_artifact_hash) ||
       IsZeroHash(manifest.request_hash) || IsZeroHash(manifest.output_hash) ||
       IsZeroHash(manifest.replay_request_hash) ||
       IsZeroHash(manifest.execution_evidence_hash) ||
@@ -212,9 +210,7 @@ absl::StatusOr<Hash256> ComputeDPMProjectionManifestHash(
   }
   UpdateHash('D', manifest.correction_digest, &hasher);
   UpdateHash('G', manifest.config_hash, &hasher);
-  UpdateHash('M', manifest.runtime_identity.model_artifact_hash, &hasher);
-  UpdateHash('R', manifest.runtime_identity.runtime_artifact_hash, &hasher);
-  UpdateHash('I', manifest.runtime_identity.inference_profile_hash, &hasher);
+  UpdateHash('M', manifest.model_artifact_hash, &hasher);
   UpdateHash('Q', manifest.request_hash, &hasher);
   UpdateHash('O', manifest.output_hash, &hasher);
   UpdateU8(static_cast<uint8_t>(manifest.replay_mode), &hasher);

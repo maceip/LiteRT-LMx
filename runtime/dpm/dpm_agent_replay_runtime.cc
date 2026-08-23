@@ -184,23 +184,18 @@ class Reader {
 };
 
 absl::StatusOr<Hash256> ComputeWinnerEvidenceHash(
-    const SessionHandoffIdentity& identity,
+    const Hash256& model_artifact_hash,
     const DPMCanonicalReplayRequest& request,
     absl::string_view canonical_output) {
-  ABSL_RETURN_IF_ERROR(ValidateRuntimeIdentity(identity));
+  if (IsZeroHash(model_artifact_hash)) {
+    return absl::FailedPreconditionError(
+        "WinnerReplay evidence requires a verified model artifact.");
+  }
   Sha256Hasher hasher;
   hasher.Update(kWinnerAgentEvidenceDomain);
   hasher.Update(absl::string_view(
-      reinterpret_cast<const char*>(identity.model_artifact_hash.bytes.data()),
-      identity.model_artifact_hash.bytes.size()));
-  hasher.Update(
-      absl::string_view(reinterpret_cast<const char*>(
-                            identity.runtime_artifact_hash.bytes.data()),
-      identity.runtime_artifact_hash.bytes.size()));
-  hasher.Update(
-      absl::string_view(reinterpret_cast<const char*>(
-                            identity.inference_profile_hash.bytes.data()),
-      identity.inference_profile_hash.bytes.size()));
+      reinterpret_cast<const char*>(model_artifact_hash.bytes.data()),
+      model_artifact_hash.bytes.size()));
   ABSL_ASSIGN_OR_RETURN(const Hash256 request_hash,
                         ComputeDPMCanonicalReplayRequestHash(request));
   hasher.Update(absl::string_view(
@@ -615,15 +610,18 @@ class WinnerAgentInvocation final : public CanonicalWinnerReplayGenerator {
                         Engine::Session* session,
                         const DPMAgentGenerationRequest* execution_request,
                         const DPMAgentExecutionRequest* logical_request,
-                        SessionHandoffIdentity runtime_identity)
+                        Hash256 model_artifact_hash,
+                        std::optional<SessionHandoffIdentity>
+                            qualified_backend_identity)
       : inference_runtime_(inference_runtime),
         session_(session),
         execution_request_(execution_request),
         logical_request_(logical_request),
-        runtime_identity_(runtime_identity) {}
+        model_artifact_hash_(model_artifact_hash),
+        qualified_backend_identity_(std::move(qualified_backend_identity)) {}
 
-  const SessionHandoffIdentity& GetRuntimeIdentity() const override {
-    return runtime_identity_;
+  const Hash256& GetModelArtifactHash() const override {
+    return model_artifact_hash_;
   }
 
   absl::Status ValidateSupport(DPMReplayStage expected_stage) const override {
@@ -634,7 +632,19 @@ class WinnerAgentInvocation final : public CanonicalWinnerReplayGenerator {
           "WinnerReplay agent invocation is incomplete or has another "
           "stage.");
     }
-    ABSL_RETURN_IF_ERROR(ValidateRuntimeIdentity(runtime_identity_));
+    if (IsZeroHash(model_artifact_hash_)) {
+      return absl::FailedPreconditionError(
+          "WinnerReplay agent invocation has no verified model identity.");
+    }
+    if (qualified_backend_identity_.has_value()) {
+      ABSL_RETURN_IF_ERROR(
+          ValidateRuntimeIdentity(*qualified_backend_identity_));
+      if (qualified_backend_identity_->model_artifact_hash !=
+          model_artifact_hash_) {
+        return absl::FailedPreconditionError(
+            "WinnerReplay qualified backend belongs to another model.");
+      }
+    }
     ABSL_RETURN_IF_ERROR(ValidateGenerationRequest(*execution_request_));
     ABSL_RETURN_IF_ERROR(ValidateDPMAgentExecutionRequest(*logical_request_));
     if (static_cast<uint32_t>(execution_request_->max_output_tokens) !=
@@ -644,21 +654,27 @@ class WinnerAgentInvocation final : public CanonicalWinnerReplayGenerator {
       return absl::InvalidArgumentError(
           "WinnerReplay live generation and logical request bindings differ.");
     }
-    if (execution_request_->restored_state_witness.has_value() &&
-        execution_request_->restored_state_witness->session_identity !=
-            runtime_identity_) {
+    if (inference_runtime_->GetModelArtifactHash() != model_artifact_hash_ ||
+        inference_runtime_->GetQualifiedBackendIdentity() !=
+            qualified_backend_identity_) {
       return absl::FailedPreconditionError(
-          "WinnerReplay restore witness belongs to another runtime.");
+          "WinnerReplay agent execution identity changed during execution.");
     }
-    if (inference_runtime_->GetSessionHandoffIdentity() != runtime_identity_) {
-      return absl::FailedPreconditionError(
-          "WinnerReplay agent runtime identity changed during execution.");
+    if (execution_request_->restored_state_witness.has_value()) {
+      if (!qualified_backend_identity_.has_value() ||
+          execution_request_->restored_state_witness->session_identity !=
+              *qualified_backend_identity_) {
+        return absl::FailedPreconditionError(
+            "WinnerReplay restore witness lacks its qualified backend.");
+      }
     }
-    ABSL_ASSIGN_OR_RETURN(const SessionHandoffIdentity session_identity,
-                          session_->GetSessionHandoffIdentity());
-    if (session_identity != runtime_identity_) {
-      return absl::FailedPreconditionError(
-          "WinnerReplay agent session has another runtime identity.");
+    if (qualified_backend_identity_.has_value()) {
+      ABSL_ASSIGN_OR_RETURN(const SessionHandoffIdentity session_identity,
+                            session_->GetSessionHandoffIdentity());
+      if (session_identity != *qualified_backend_identity_) {
+        return absl::FailedPreconditionError(
+            "WinnerReplay agent session has another backend identity.");
+      }
     }
     ABSL_ASSIGN_OR_RETURN(
         const std::optional<AuthenticatedCapsuleRestoreAdmission>
@@ -673,8 +689,14 @@ class WinnerAgentInvocation final : public CanonicalWinnerReplayGenerator {
           "exactly for a restore on its current loaded-Engine authority.");
     }
     if (state_witness_admission.has_value()) {
+      if (!qualified_backend_identity_.has_value()) {
+        return absl::FailedPreconditionError(
+            "WinnerReplay CapsuleRestore admission lacks a qualified "
+            "backend identity.");
+      }
       ABSL_RETURN_IF_ERROR(ValidateStateWitnessAdmissionForAgentRuntime(
-          *state_witness_admission, runtime_identity_, std::nullopt));
+          *state_witness_admission, *qualified_backend_identity_,
+          std::nullopt));
     }
     if (state_witness_admission.has_value() && is_restore) {
       ABSL_RETURN_IF_ERROR(ValidateWinnerRestoreOperationAuthority(
@@ -710,28 +732,35 @@ class WinnerAgentInvocation final : public CanonicalWinnerReplayGenerator {
     ABSL_ASSIGN_OR_RETURN(
         DPMAgentGenerationOutcome generated,
         inference_runtime_->Generate(session_, *execution_request_));
-    if (!generated.prepared_prefill_plan.has_value()) {
+    if (generated.prepared_prefill_plan.has_value()) {
+      if (!qualified_backend_identity_.has_value()) {
+        return absl::DataLossError(
+            "Unqualified WinnerReplay generation invented a qualified "
+            "prefill plan.");
+      }
+      ABSL_RETURN_IF_ERROR(
+          ValidateDPMPreparedPrefillPlan(*generated.prepared_prefill_plan));
+      ABSL_RETURN_IF_ERROR(ValidatePreparedPlanSourceBindings(
+          *generated.prepared_prefill_plan,
+          execution_request_->canonical_prefill_chunks));
+      if (generated.prepared_prefill_plan->session_identity !=
+              *qualified_backend_identity_ ||
+          generated.prepared_prefill_plan->logical_agent_request_hash !=
+              logical_request_->logical_agent_request_hash ||
+          generated.prepared_prefill_plan->restore_checkpoint_id !=
+              execution_request_->restore_checkpoint_id ||
+          (execution_request_->restored_state_witness.has_value() &&
+           generated.prepared_prefill_plan->start_state_witness_id !=
+               std::optional<Hash256>(
+                   execution_request_->restored_state_witness->witness_id))) {
+        return absl::DataLossError(
+            "WinnerReplay prepared prefill plan differs from its backend, "
+            "logical request, or restore start.");
+      }
+    } else if (qualified_backend_identity_.has_value()) {
       return absl::DataLossError(
-          "WinnerReplay live generation omitted its prepared prefill plan.");
-    }
-    ABSL_RETURN_IF_ERROR(
-        ValidateDPMPreparedPrefillPlan(*generated.prepared_prefill_plan));
-    ABSL_RETURN_IF_ERROR(ValidatePreparedPlanSourceBindings(
-        *generated.prepared_prefill_plan,
-        execution_request_->canonical_prefill_chunks));
-    if (generated.prepared_prefill_plan->session_identity !=
-            runtime_identity_ ||
-        generated.prepared_prefill_plan->logical_agent_request_hash !=
-            logical_request_->logical_agent_request_hash ||
-        generated.prepared_prefill_plan->restore_checkpoint_id !=
-            execution_request_->restore_checkpoint_id ||
-        (execution_request_->restored_state_witness.has_value() &&
-         generated.prepared_prefill_plan->start_state_witness_id !=
-             std::optional<Hash256>(
-                 execution_request_->restored_state_witness->witness_id))) {
-      return absl::DataLossError(
-          "WinnerReplay prepared prefill plan differs from its runtime, "
-          "logical request, or restore start.");
+          "Qualified WinnerReplay generation omitted its prepared prefill "
+          "plan.");
     }
     const bool expects_restore_evidence =
         execution_request_->capsule_restore_operation.has_value();
@@ -760,6 +789,7 @@ class WinnerAgentInvocation final : public CanonicalWinnerReplayGenerator {
               *execution_request_->restore_checkpoint_id ||
           restore_evidence.plan.maximum_output_tokens !=
               static_cast<uint32_t>(execution_request_->max_output_tokens) ||
+          !generated.prepared_prefill_plan.has_value() ||
           !(restore_evidence.plan.prefill.prepared_plan ==
             *generated.prepared_prefill_plan) ||
           restore_evidence.durable_to_transient_reauthentication !=
@@ -793,7 +823,7 @@ class WinnerAgentInvocation final : public CanonicalWinnerReplayGenerator {
     ABSL_ASSIGN_OR_RETURN(std::string canonical_output,
                           EncodeDPMAgentDecisionEnvelope(envelope));
     ABSL_ASSIGN_OR_RETURN(const Hash256 evidence,
-        ComputeWinnerEvidenceHash(runtime_identity_, request,
+        ComputeWinnerEvidenceHash(model_artifact_hash_, request,
                                   canonical_output));
     if (IsZeroHash(evidence)) {
       return absl::InternalError(
@@ -801,7 +831,7 @@ class WinnerAgentInvocation final : public CanonicalWinnerReplayGenerator {
     }
     generated_output_hash_ = Sha256(canonical_output);
     generated_evidence_hash_ = evidence;
-    prepared_prefill_plan_ = std::move(*generated.prepared_prefill_plan);
+    prepared_prefill_plan_ = std::move(generated.prepared_prefill_plan);
     capsule_restore_evidence_ = std::move(generated.capsule_restore_evidence);
     generation_succeeded_ = true;
     return CanonicalWinnerGeneratedCandidate{
@@ -831,7 +861,8 @@ class WinnerAgentInvocation final : public CanonicalWinnerReplayGenerator {
   Engine::Session* const session_;
   const DPMAgentGenerationRequest* const execution_request_;
   const DPMAgentExecutionRequest* const logical_request_;
-  const SessionHandoffIdentity runtime_identity_;
+  const Hash256 model_artifact_hash_;
+  const std::optional<SessionHandoffIdentity> qualified_backend_identity_;
   bool generate_called_ = false;
   bool generation_succeeded_ = false;
   Hash256 generated_output_hash_;
@@ -1518,8 +1549,8 @@ absl::Status ValidateDPMAgentReplayExecution(
           !execution.exact_logit_frames.empty() ||
           (!is_published_live_winner && !is_catalog_only_winner &&
            !is_rematerialized_catalog_winner) ||
-          execution.prepared_prefill_plan.has_value() !=
-              execution.producing_session_matches_output ||
+          (execution.prepared_prefill_plan.has_value() &&
+           !execution.producing_session_matches_output) ||
           (execution.capsule_restore_evidence.has_value() &&
            (!execution.producing_session_matches_output ||
             !execution.prepared_prefill_plan.has_value() ||
@@ -1707,12 +1738,27 @@ CanonicalWinnerDPMAgentRuntime::Create(DPMAgentRuntime* inference_runtime,
     return absl::InvalidArgumentError(
         "WinnerReplay agent requires an inference runtime and catalog.");
   }
-  const SessionHandoffIdentity runtime_identity =
-      inference_runtime->GetSessionHandoffIdentity();
-  ABSL_RETURN_IF_ERROR(ValidateRuntimeIdentity(runtime_identity));
+  const Hash256 model_artifact_hash =
+      inference_runtime->GetModelArtifactHash();
+  if (IsZeroHash(model_artifact_hash)) {
+    return absl::FailedPreconditionError(
+        "WinnerReplay agent requires a verified model artifact.");
+  }
+  const std::optional<SessionHandoffIdentity> qualified_backend_identity =
+      inference_runtime->GetQualifiedBackendIdentity();
+  if (qualified_backend_identity.has_value()) {
+    ABSL_RETURN_IF_ERROR(
+        ValidateRuntimeIdentity(*qualified_backend_identity));
+    if (qualified_backend_identity->model_artifact_hash !=
+        model_artifact_hash) {
+      return absl::FailedPreconditionError(
+          "WinnerReplay backend identity belongs to another model.");
+    }
+  }
   auto runtime = std::unique_ptr<CanonicalWinnerDPMAgentRuntime>(
       new CanonicalWinnerDPMAgentRuntime(inference_runtime, catalog,
-                                         runtime_identity));
+                                         model_artifact_hash,
+                                         qualified_backend_identity));
   ABSL_RETURN_IF_ERROR(runtime->ValidateSupport());
   return runtime;
 }
@@ -1735,7 +1781,10 @@ CanonicalWinnerDPMAgentRuntime::GetCapabilities() const {
   DPMStageCapabilities capabilities{
       .stage = DPMCapabilityStage::kAgentDecision,
       .replay_mode = DPMReplayMode::kCanonicalWinnerReplay,
-      .runtime_identity = runtime_identity_,
+      .model_artifact_hash = model_artifact_hash_,
+      .qualified_backend_identity = qualified_backend_identity_,
+      .deterministic_cpu_token_selection =
+          inference_runtime_->HasDeterministicCpuTokenSelection(),
       .max_output_tokens = kMaximumDPMGenerationTokens,
   };
   ABSL_RETURN_IF_ERROR(ValidateDPMStageCapabilities(capabilities));
@@ -1750,12 +1799,19 @@ CanonicalWinnerDPMAgentRuntime::GetAuthenticatedCapsuleRestoreAdmission()
       std::optional<AuthenticatedCapsuleRestoreAdmission> admission,
       inference_runtime_->GetAuthenticatedCapsuleRestoreAdmission());
   if (admission.has_value()) {
+    if (!qualified_backend_identity_.has_value()) {
+      return absl::FailedPreconditionError(
+          "WinnerReplay CapsuleRestore authority lacks a qualified backend "
+          "identity.");
+    }
     ABSL_RETURN_IF_ERROR(ValidateStateWitnessAdmissionForAgentRuntime(
-        *admission, runtime_identity_, std::nullopt));
+        *admission, *qualified_backend_identity_, std::nullopt));
   }
-  if (inference_runtime_->GetSessionHandoffIdentity() != runtime_identity_) {
+  if (inference_runtime_->GetModelArtifactHash() != model_artifact_hash_ ||
+      inference_runtime_->GetQualifiedBackendIdentity() !=
+          qualified_backend_identity_) {
     return absl::AbortedError(
-        "WinnerReplay agent runtime identity changed while resolving "
+        "WinnerReplay agent execution identity changed while resolving "
         "CapsuleRestore authority.");
   }
   return admission;
@@ -1766,15 +1822,31 @@ absl::Status CanonicalWinnerDPMAgentRuntime::ValidateSupport() const {
     return absl::InvalidArgumentError(
         "WinnerReplay agent has no inference runtime.");
   }
-  ABSL_RETURN_IF_ERROR(ValidateRuntimeIdentity(runtime_identity_));
-  if (inference_runtime_->GetSessionHandoffIdentity() != runtime_identity_) {
+  if (IsZeroHash(model_artifact_hash_)) {
     return absl::FailedPreconditionError(
-        "WinnerReplay agent runtime identity changed after construction.");
+        "WinnerReplay agent has no verified model artifact.");
+  }
+  if (qualified_backend_identity_.has_value()) {
+    ABSL_RETURN_IF_ERROR(
+        ValidateRuntimeIdentity(*qualified_backend_identity_));
+    if (qualified_backend_identity_->model_artifact_hash !=
+        model_artifact_hash_) {
+      return absl::FailedPreconditionError(
+          "WinnerReplay agent backend identity belongs to another model.");
+    }
+  }
+  if (inference_runtime_->GetModelArtifactHash() != model_artifact_hash_ ||
+      inference_runtime_->GetQualifiedBackendIdentity() !=
+          qualified_backend_identity_) {
+    return absl::FailedPreconditionError(
+        "WinnerReplay agent execution identity changed after construction.");
   }
   ABSL_RETURN_IF_ERROR(inference_runtime_->ValidateSupport());
-  if (inference_runtime_->GetSessionHandoffIdentity() != runtime_identity_) {
+  if (inference_runtime_->GetModelArtifactHash() != model_artifact_hash_ ||
+      inference_runtime_->GetQualifiedBackendIdentity() !=
+          qualified_backend_identity_) {
     return absl::FailedPreconditionError(
-        "WinnerReplay agent runtime changed while validating support.");
+        "WinnerReplay agent identity changed while validating support.");
   }
   return absl::OkStatus();
 }
@@ -1801,6 +1873,11 @@ absl::Status CanonicalWinnerDPMAgentRuntime::ValidateSessionHandoffSupport()
         "WinnerReplay CapsuleRestore support requires one authenticated "
         "admission authority.");
   }
+  if (!qualified_backend_identity_.has_value()) {
+    return absl::FailedPreconditionError(
+        "WinnerReplay CapsuleRestore requires a qualified backend "
+        "identity.");
+  }
   ABSL_RETURN_IF_ERROR(inference_runtime_->ValidateSessionHandoffSupport());
   ABSL_ASSIGN_OR_RETURN(
       const std::optional<AuthenticatedCapsuleRestoreAdmission> after,
@@ -1823,12 +1900,15 @@ CanonicalWinnerDPMAgentRuntime::CreateSession() {
     return absl::InternalError(
         "WinnerReplay agent runtime returned a null session.");
   }
-  ABSL_ASSIGN_OR_RETURN(const SessionHandoffIdentity identity,
-                        session->GetSessionHandoffIdentity());
-  ABSL_RETURN_IF_ERROR(ValidateRuntimeIdentity(identity));
-  if (identity != runtime_identity_) {
-    return absl::FailedPreconditionError(
-        "WinnerReplay agent created a session with another identity.");
+  if (qualified_backend_identity_.has_value()) {
+    ABSL_ASSIGN_OR_RETURN(const SessionHandoffIdentity identity,
+                          session->GetSessionHandoffIdentity());
+    ABSL_RETURN_IF_ERROR(ValidateRuntimeIdentity(identity));
+    if (identity != *qualified_backend_identity_) {
+      return absl::FailedPreconditionError(
+          "WinnerReplay agent created a session with another backend "
+          "identity.");
+    }
   }
   return session;
 }
@@ -1877,12 +1957,13 @@ CanonicalWinnerDPMAgentRuntime::Generate(
       ComputeDPMCanonicalReplayRequestHash(replay_request));
   WinnerAgentInvocation invocation(inference_runtime_, producing_session,
                                    &execution_request, &logical_request,
-                                   runtime_identity_);
+                                   model_artifact_hash_,
+                                   qualified_backend_identity_);
   ABSL_ASSIGN_OR_RETURN(CanonicalWinnerReplayExecution replay,
       replay_executor_.Run(replay_request, &invocation));
   ABSL_ASSIGN_OR_RETURN(
       const Hash256 expected_evidence_hash,
-      ComputeWinnerEvidenceHash(runtime_identity_, replay_request,
+      ComputeWinnerEvidenceHash(model_artifact_hash_, replay_request,
                                 replay.canonical_output));
   bool expected_generation = false;
   bool expected_producing_session_match = false;
@@ -1904,7 +1985,7 @@ CanonicalWinnerDPMAgentRuntime::Generate(
           "WinnerReplay agent returned an unknown catalog resolution.");
   }
   if (replay.mode != DPMReplayMode::kCanonicalWinnerReplay ||
-      replay.runtime_identity != runtime_identity_ ||
+      replay.model_artifact_hash != model_artifact_hash_ ||
       replay.canonical_request_hash != expected_request_hash ||
       replay.canonical_output_hash != Sha256(replay.canonical_output) ||
       replay.execution_evidence_hash != expected_evidence_hash ||
@@ -1915,7 +1996,7 @@ CanonicalWinnerDPMAgentRuntime::Generate(
       (expected_producing_session_match &&
        !invocation.GeneratedSelectedCandidate(replay))) {
     return absl::DataLossError(
-        "WinnerReplay agent result is not bound to this request, runtime, "
+        "WinnerReplay agent result is not bound to this request, model, "
         "catalog resolution, and live producing session.");
   }
   if (state_witness_admission_before.has_value()) {
@@ -2038,7 +2119,7 @@ CanonicalWinnerDPMAgentRuntime::RematerializeCanonicalWinner(
       EncodeDPMAgentDecisionEnvelope(selected_envelope));
   ABSL_ASSIGN_OR_RETURN(
       const Hash256 selected_expected_evidence,
-      ComputeWinnerEvidenceHash(runtime_identity_, replay_request,
+      ComputeWinnerEvidenceHash(model_artifact_hash_, replay_request,
                                 selected_canonical_output));
   if (selected_winner.execution_evidence_hash != selected_expected_evidence) {
     return absl::DataLossError(
@@ -2051,7 +2132,8 @@ CanonicalWinnerDPMAgentRuntime::RematerializeCanonicalWinner(
   // producer. WinnerAgentInvocation itself rejects a second model call.
   WinnerAgentInvocation invocation(inference_runtime_, producing_session,
                                    &execution_request, &logical_request,
-                                   runtime_identity_);
+                                   model_artifact_hash_,
+                                   qualified_backend_identity_);
   ABSL_ASSIGN_OR_RETURN(CanonicalWinnerGeneratedCandidate rematerialized,
       invocation.Generate(replay_request));
   ABSL_RETURN_IF_ERROR(
@@ -2217,7 +2299,10 @@ ExactRegenerationDPMAgentRuntime::GetCapabilities() const {
   DPMStageCapabilities capabilities{
       .stage = DPMCapabilityStage::kAgentDecision,
       .replay_mode = DPMReplayMode::kExactRegeneration,
-      .runtime_identity = derived_profile_.session_identity,
+      .model_artifact_hash =
+          derived_profile_.session_identity.model_artifact_hash,
+      .qualified_backend_identity = derived_profile_.session_identity,
+      .deterministic_cpu_token_selection = true,
       .exact_profile = derived_profile_,
       .exact_profile_admission_record_id = current_admission_record_id,
       .max_output_tokens = exact_executor_->GetMaxOutputTokens(),

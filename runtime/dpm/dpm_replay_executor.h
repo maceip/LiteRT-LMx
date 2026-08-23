@@ -72,7 +72,7 @@ absl::StatusOr<Hash256> ComputeDPMCanonicalReplayRequestHash(
 // Output of a real model invocation that has already been canonicalized by a
 // stage-specific production adapter. WinnerReplay does not reinterpret these
 // bytes. The evidence hash is a deterministic binding of the request,
-// runtime identity, and selected bytes; it does not cryptographically prove
+// model identity, and selected bytes; it does not cryptographically prove
 // that inference occurred, is not independent-run evidence, and must never be
 // presented as ExactRegeneration admission.
 struct CanonicalWinnerGeneratedCandidate {
@@ -80,12 +80,12 @@ struct CanonicalWinnerGeneratedCandidate {
   Hash256 execution_evidence_hash;
 };
 
-// Production generators own a loaded runtime and expose only its derived
-// identity. There is no setter or caller-provided identity on this boundary.
+// Production generators expose the verified model artifact loaded by their
+// runtime. Backend qualification is intentionally outside WinnerReplay.
 class CanonicalWinnerReplayGenerator {
  public:
   virtual ~CanonicalWinnerReplayGenerator() = default;
-  virtual const SessionHandoffIdentity& GetRuntimeIdentity() const = 0;
+  virtual const Hash256& GetModelArtifactHash() const = 0;
   virtual absl::Status ValidateSupport(DPMReplayStage expected_stage) const = 0;
   virtual absl::StatusOr<CanonicalWinnerGeneratedCandidate> Generate(
       const DPMCanonicalReplayRequest& request) = 0;
@@ -100,7 +100,7 @@ enum class CanonicalWinnerResolution : uint8_t {
 struct CanonicalWinnerReplayExecution {
   DPMReplayMode mode = DPMReplayMode::kCanonicalWinnerReplay;
   CanonicalWinnerResolution resolution = CanonicalWinnerResolution::kReplayed;
-  SessionHandoffIdentity runtime_identity;
+  Hash256 model_artifact_hash;
   Hash256 canonical_request_hash;
   std::string canonical_output;
   Hash256 canonical_output_hash;

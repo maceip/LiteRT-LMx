@@ -32,7 +32,8 @@ namespace litert::lm {
 // Production DPMAgentRuntime backed by a loaded LiteRT-LM Engine. The Engine
 // remains caller-owned and must outlive this adapter and all sessions created
 // through it. The adapter owns the fully-resolved DPM SessionConfig and the
-// authoritative identity derived by that loaded Engine.
+// backend-independent model identity and, when available, the stronger
+// backend/profile identity derived by that loaded Engine.
 class EngineDPMAgentRuntime final : public DPMAgentRuntime {
  public:
   // `expected_identity` is an optional assertion only. It is compared with
@@ -46,11 +47,16 @@ class EngineDPMAgentRuntime final : public DPMAgentRuntime {
       Engine* engine, SessionConfig session_config,
       CapsuleRestoreAdmissionBinding capsule_restore_admission,
       std::optional<SessionHandoffIdentity> expected_identity = std::nullopt);
-  const SessionHandoffIdentity& GetSessionHandoffIdentity() const override {
-    return session_handoff_identity_;
+  const Hash256& GetModelArtifactHash() const override {
+    return model_artifact_hash_;
+  }
+  std::optional<SessionHandoffIdentity> GetQualifiedBackendIdentity()
+      const override {
+    return qualified_backend_identity_;
   }
 
   absl::Status ValidateSupport() const override;
+  bool HasDeterministicCpuTokenSelection() const override { return true; }
   absl::Status ValidateSessionHandoffSupport() const override;
   absl::StatusOr<std::optional<AuthenticatedCapsuleRestoreAdmission>>
   GetAuthenticatedCapsuleRestoreAdmission() const override;
@@ -69,13 +75,15 @@ class EngineDPMAgentRuntime final : public DPMAgentRuntime {
 
   EngineDPMAgentRuntime(
       Engine* engine, SessionConfig resolved_session_config,
-      SessionHandoffIdentity session_handoff_identity,
+      Hash256 model_artifact_hash,
+      std::optional<SessionHandoffIdentity> qualified_backend_identity,
       std::optional<CapsuleRestoreAdmissionBinding> capsule_restore_admission,
       std::optional<AuthenticatedCapsuleRestoreAdmission>
           initial_capsule_restore_admission)
       : engine_(engine),
         resolved_session_config_(std::move(resolved_session_config)),
-        session_handoff_identity_(session_handoff_identity),
+        model_artifact_hash_(model_artifact_hash),
+        qualified_backend_identity_(std::move(qualified_backend_identity)),
         capsule_restore_admission_(std::move(capsule_restore_admission)),
         initial_capsule_restore_admission_(
             std::move(initial_capsule_restore_admission)) {}
@@ -91,7 +99,8 @@ class EngineDPMAgentRuntime final : public DPMAgentRuntime {
 
   Engine* const engine_;
   const SessionConfig resolved_session_config_;
-  const SessionHandoffIdentity session_handoff_identity_;
+  const Hash256 model_artifact_hash_;
+  const std::optional<SessionHandoffIdentity> qualified_backend_identity_;
   const std::optional<CapsuleRestoreAdmissionBinding>
       capsule_restore_admission_;
   const std::optional<AuthenticatedCapsuleRestoreAdmission>

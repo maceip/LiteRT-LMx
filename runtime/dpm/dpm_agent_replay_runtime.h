@@ -201,7 +201,9 @@ class DPMAgentReplayRuntime {
  public:
   virtual ~DPMAgentReplayRuntime() = default;
   virtual DPMReplayMode GetReplayMode() const = 0;
-  virtual const SessionHandoffIdentity& GetSessionHandoffIdentity() const = 0;
+  virtual const Hash256& GetModelArtifactHash() const = 0;
+  virtual std::optional<SessionHandoffIdentity> GetQualifiedBackendIdentity()
+      const = 0;
   virtual absl::StatusOr<std::optional<Hash256>> GetExactProfileId() const = 0;
   // Re-authenticated durable admission ID for validating exact checkpoint
   // provenance before worker launch. WinnerReplay returns nullopt.
@@ -281,8 +283,12 @@ class CanonicalWinnerDPMAgentRuntime final : public DPMAgentReplayRuntime {
   DPMReplayMode GetReplayMode() const override {
     return DPMReplayMode::kCanonicalWinnerReplay;
   }
-  const SessionHandoffIdentity& GetSessionHandoffIdentity() const override {
-    return runtime_identity_;
+  const Hash256& GetModelArtifactHash() const override {
+    return model_artifact_hash_;
+  }
+  std::optional<SessionHandoffIdentity> GetQualifiedBackendIdentity()
+      const override {
+    return qualified_backend_identity_;
   }
   absl::StatusOr<std::optional<Hash256>> GetExactProfileId() const override;
   absl::StatusOr<std::optional<Hash256>> GetExactProfileAdmissionRecordId()
@@ -308,13 +314,16 @@ class CanonicalWinnerDPMAgentRuntime final : public DPMAgentReplayRuntime {
  private:
   CanonicalWinnerDPMAgentRuntime(DPMAgentRuntime* inference_runtime,
       CanonicalWinnerReplayCatalog* catalog,
-      SessionHandoffIdentity runtime_identity)
+      Hash256 model_artifact_hash,
+      std::optional<SessionHandoffIdentity> qualified_backend_identity)
       : inference_runtime_(inference_runtime),
-        runtime_identity_(runtime_identity),
+        model_artifact_hash_(model_artifact_hash),
+        qualified_backend_identity_(std::move(qualified_backend_identity)),
         replay_executor_(catalog) {}
 
   DPMAgentRuntime* const inference_runtime_;
-  const SessionHandoffIdentity runtime_identity_;
+  const Hash256 model_artifact_hash_;
+  const std::optional<SessionHandoffIdentity> qualified_backend_identity_;
   CanonicalWinnerReplayExecutor replay_executor_;
 };
 
@@ -329,7 +338,11 @@ class ExactRegenerationDPMAgentRuntime final : public DPMAgentReplayRuntime {
   DPMReplayMode GetReplayMode() const override {
     return DPMReplayMode::kExactRegeneration;
   }
-  const SessionHandoffIdentity& GetSessionHandoffIdentity() const override {
+  const Hash256& GetModelArtifactHash() const override {
+    return derived_profile_.session_identity.model_artifact_hash;
+  }
+  std::optional<SessionHandoffIdentity> GetQualifiedBackendIdentity()
+      const override {
     return derived_profile_.session_identity;
   }
   absl::StatusOr<std::optional<Hash256>> GetExactProfileId() const override;

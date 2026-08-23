@@ -912,10 +912,11 @@ BuildCanonicalDPMProjectionRequest(
             snapshot.prefix_hashes[static_cast<size_t>(
                 baseline->manifest.source_event_count)] ||
         baseline->manifest.config_hash != config_hash ||
-        baseline->manifest.runtime_identity != runtime_identity) {
+        baseline->manifest.model_artifact_hash !=
+            runtime_identity.model_artifact_hash) {
       return absl::FailedPreconditionError(
           "DPM projection baseline is not compatible with the requested "
-          "source, configuration, correction lineage, and runtime.");
+          "source, configuration, correction lineage, and model.");
     }
     ABSL_ASSIGN_OR_RETURN(
         const Hash256 baseline_correction_digest,

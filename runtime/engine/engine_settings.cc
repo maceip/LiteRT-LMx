@@ -698,6 +698,22 @@ absl::Status SessionConfig::MaybeUpdateAndValidate(
       sampler_backend_ = Backend::CPU;
     }
   }
+  // RuntimeConfig transports sampler parameters into the executor context.
+  // Keep their backend field synchronized with the separately resolved
+  // SessionConfig backend so a CPU sampler is not accidentally replaced by
+  // the model's GPU delegate (or vice versa).
+  switch (sampler_backend_) {
+    case Backend::CPU:
+      sampler_params_.set_backend(proto::SamplerParameters::CPU);
+      break;
+    case Backend::GPU:
+      sampler_params_.set_backend(proto::SamplerParameters::GPU);
+      break;
+    default:
+      return absl::InvalidArgumentError(absl::StrCat(
+          "Unsupported resolved session sampler backend: ",
+          sampler_backend_));
+  }
 
   if (memory_strategy_ ==
       MemoryStrategy::kStatelessDeterministicProjection) {

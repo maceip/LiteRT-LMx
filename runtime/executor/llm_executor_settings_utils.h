@@ -23,6 +23,7 @@
 #include "runtime/executor/executor_settings_base.h"
 #include "runtime/executor/litert_compiled_model_executor_utils.h"
 #include "runtime/executor/llm_executor_settings.h"
+#include "runtime/proto/sampler_params.pb.h"
 
 namespace litert::lm {
 
@@ -30,6 +31,14 @@ namespace litert::lm {
 // return the error.
 absl::StatusOr<Backend> GetSamplerBackend(
     const LlmExecutorSettings& executor_settings);
+
+// Resolves the sampler backend for one session context. An explicit backend
+// in the session's sampler parameters takes precedence over the model
+// executor backend; an unspecified value falls back to the executor setting.
+// This keeps CPU token selection independent from CPU/GPU/NPU model compute.
+absl::StatusOr<Backend> GetSamplerBackend(
+    const LlmExecutorSettings& executor_settings,
+    const proto::SamplerParameters& sampler_params);
 
 // Create LiteRT compilation options from LLM Engine executor settings. If
 // creation fails, return the error.

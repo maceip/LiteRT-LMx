@@ -257,11 +257,23 @@ absl::Status ValidateWinnerReplayReceipt(const DPMTurnReceipt& receipt) {
         "WinnerReplay agent receipt contains exact physical-execution "
         "evidence.");
   }
-  if (receipt.agent_prepared_prefill_work.has_value() !=
-      receipt.agent_producing_session_matched_output) {
+  if (receipt.agent_prepared_prefill_work.has_value() &&
+      !receipt.agent_producing_session_matched_output) {
     return absl::InvalidArgumentError(
-        "WinnerReplay prepared work must describe exactly the live "
-        "session that produced the selected output.");
+        "WinnerReplay prepared work can describe only the live session that "
+        "produced the selected output.");
+  }
+  if (receipt.agent_backend_identity.has_value() &&
+      !receipt.agent_producing_session_matched_output) {
+    return absl::InvalidArgumentError(
+        "WinnerReplay backend identity can describe only the session that "
+        "produced the selected output.");
+  }
+  if (receipt.agent_prepared_prefill_work.has_value() !=
+      receipt.agent_backend_identity.has_value()) {
+    return absl::InvalidArgumentError(
+        "WinnerReplay qualified backend identity and prepared work must be "
+        "recorded together.");
   }
   if (receipt.restored_from_session_checkpoint_id.has_value() &&
       !receipt.agent_producing_session_matched_output) {

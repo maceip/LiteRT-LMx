@@ -208,6 +208,22 @@ cc_library(
 )
 
 cc_test(
+    name = "greedy_cpu_sampler_test",
+    srcs = ["greedy_cpu_sampler_test.cc"],
+    deps = [
+        ":greedy_cpu_sampler",
+        "//runtime/proto:sampler_params_cc_proto",
+        "//runtime/util:convert_tensor_buffer",
+        "@com_google_absl//absl/types:span",
+        "@com_google_googletest//:gtest_main",
+        "@litert//litert/cc:litert_element_type",
+        "@litert//litert/cc:litert_layout",
+        "@litert//litert/cc:litert_ranked_tensor_type",
+        "@litert//litert/cc:litert_tensor_buffer",
+    ],
+)
+
+cc_test(
     name = "top_p_cpu_sampler_test",
     srcs = ["top_p_cpu_sampler_test.cc"],
     deps = [

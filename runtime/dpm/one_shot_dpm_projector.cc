@@ -90,7 +90,11 @@ OneShotDPMProjector::GetCapabilities() const {
                         runtime_->GetExactProfileId());
   if (capabilities.stage != DPMCapabilityStage::kProjection ||
       capabilities.replay_mode != runtime_->GetReplayMode() ||
-      capabilities.runtime_identity != runtime_->GetRuntimeIdentity() ||
+      capabilities.model_artifact_hash !=
+          runtime_->GetRuntimeIdentity().model_artifact_hash ||
+      capabilities.qualified_backend_identity !=
+          std::optional<SessionHandoffIdentity>(
+              runtime_->GetRuntimeIdentity()) ||
       capabilities.max_output_tokens != config_.max_output_tokens ||
       (capabilities.exact_profile.has_value() !=
        exact_profile_id.has_value()) ||
@@ -144,7 +148,8 @@ absl::Status OneShotDPMProjector::ValidateBaseline(
       baseline.manifest.input_event_index + 1 !=
           baseline.manifest.source_event_count ||
       baseline.manifest.config_hash != config_hash ||
-      baseline.manifest.runtime_identity != runtime_identity ||
+      baseline.manifest.model_artifact_hash !=
+          runtime_identity.model_artifact_hash ||
       baseline.manifest.replay_mode != replay_mode ||
       baseline.manifest.exact_profile_id != exact_profile_id) {
     return absl::FailedPreconditionError(
@@ -387,7 +392,8 @@ absl::StatusOr<DPMProjectionOutcome> OneShotDPMProjector::Project(
       .baseline_output_hash = canonical_request.baseline_output_hash,
       .correction_digest = canonical_request.correction_digest,
       .config_hash = canonical_request.config_hash,
-      .runtime_identity = canonical_request.runtime_identity,
+      .model_artifact_hash =
+          canonical_request.runtime_identity.model_artifact_hash,
       .request_hash = canonical_request.request_hash,
       .output_hash = output_hash,
       .replay_mode = execution.mode,

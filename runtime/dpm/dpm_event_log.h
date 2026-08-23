@@ -57,11 +57,16 @@ struct DPMTurnReceipt {
   uint64_t response_event_index = 0;
 
   // The complete projection derivative consumed by this turn. Its embedded
-  // request, output, correction, runtime, and manifest hashes are the sole
+  // request, output, correction, model, and manifest hashes are the sole
   // authoritative projection identity; parallel receipt hash fields would
   // create an avoidable split-brain validation surface.
   DPMProjectionManifest projection_manifest;
-  SessionHandoffIdentity agent_session_identity;
+  // Model identity is required for ordinary inference and remains stable
+  // across delegates. A complete producing-backend identity is retained when
+  // the loaded runtime can qualify one and the producing execution is known.
+  // Its absence does not invalidate structured memory or WinnerReplay.
+  Hash256 agent_model_artifact_hash;
+  std::optional<SessionHandoffIdentity> agent_backend_identity;
   uint32_t max_decision_tokens = 0;
   Hash256 agent_request_hash;
 

@@ -276,7 +276,9 @@ absl::Status ValidateReceiptAuthority(
       *receipt.agent_capsule_restore_admission_record_id !=
           authority.admission_record_id ||
       *receipt.agent_capsule_restore_coverage_id != authority.coverage_id ||
-      receipt.agent_session_identity != authority.capability.session_identity) {
+      !receipt.agent_backend_identity.has_value() ||
+      *receipt.agent_backend_identity !=
+          authority.capability.session_identity) {
     return absl::FailedPreconditionError(
         "Turn receipt does not carry the current complete CapsuleRestore "
         "authority and runtime-owned session identity.");

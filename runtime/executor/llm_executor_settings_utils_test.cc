@@ -41,5 +41,32 @@ using ::testing::StrEq;
 using ::testing::status::IsOkAndHolds;
 using ::testing::status::StatusIs;
 
+TEST(LlmExecutorSettingsUtilsTest,
+     ExplicitSessionCpuSamplerOverridesGpuModelBackend) {
+  auto model_assets = ModelAssets::Create("ordinary-gpu-model.litertlm");
+  ASSERT_TRUE(model_assets.ok()) << model_assets.status();
+  auto settings =
+      LlmExecutorSettings::CreateDefault(*model_assets, Backend::GPU);
+  ASSERT_TRUE(settings.ok()) << settings.status();
+  proto::SamplerParameters sampler_params;
+  sampler_params.set_backend(proto::SamplerParameters::CPU);
+
+  EXPECT_THAT(GetSamplerBackend(*settings, sampler_params),
+              IsOkAndHolds(Backend::CPU));
+}
+
+TEST(LlmExecutorSettingsUtilsTest,
+     UnspecifiedSessionSamplerUsesConfiguredModelDefault) {
+  auto model_assets = ModelAssets::Create("ordinary-gpu-model.litertlm");
+  ASSERT_TRUE(model_assets.ok()) << model_assets.status();
+  auto settings =
+      LlmExecutorSettings::CreateDefault(*model_assets, Backend::GPU);
+  ASSERT_TRUE(settings.ok()) << settings.status();
+  proto::SamplerParameters sampler_params;
+
+  EXPECT_THAT(GetSamplerBackend(*settings, sampler_params),
+              IsOkAndHolds(Backend::GPU));
+}
+
 }  // namespace
 }  // namespace litert::lm
