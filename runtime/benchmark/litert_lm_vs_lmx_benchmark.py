@@ -169,6 +169,7 @@ def dpm_command(
       f"--timestamp_us={TIMESTAMP_US}",
       f"--response_timestamp_us={RESPONSE_TIMESTAMP_US}",
       "--include_canonical_agent_input=true",
+      "--include_benchmark_timing=true",
   ]
   if runtime_library_dir is not None:
     command.append(f"--runtime_library_dir={runtime_library_dir}")
@@ -247,6 +248,22 @@ def validate_dpm_result(
       isinstance(result.get("decision_token_ids"), list)
       and result["decision_token_ids"],
       "DPM omitted exact decision token IDs.",
+  )
+  timing = execution.get("timing_ms")
+  require(
+      isinstance(timing, dict)
+      and all(
+          isinstance(timing.get(field), (int, float))
+          and timing[field] >= 0.0
+          for field in (
+              "pre_engine_setup",
+              "engine_create",
+              "dpm_runtime_setup",
+              "dpm_turn",
+              "helper_to_result",
+          )
+      ),
+      "DPM omitted valid benchmark phase timing.",
   )
   return prompt
 
@@ -332,6 +349,7 @@ def compact_sample(
     sample["internal_timing_ms"] = result["timing_ms"]
   else:
     sample["decision_token_ids"] = result["decision_token_ids"]
+    sample["internal_timing_ms"] = result["execution"]["timing_ms"]
     sample["agent_request_sha256"] = result["execution"][
         "agent_request_sha256"
     ]
@@ -577,6 +595,41 @@ def main() -> int:
         dpm_latencies[index] / stock_latencies[index]
         for index in range(pair_index)
     ]
+    stock_engine_create = [
+        sample["internal_timing_ms"]["engine_create"] / 1000.0
+        for sample in samples
+        if sample["arm"] == "stock"
+    ]
+    dpm_engine_create = [
+        sample["internal_timing_ms"]["engine_create"] / 1000.0
+        for sample in samples
+        if sample["arm"] == "dpm"
+    ]
+    stock_model_ready_request = [
+        (
+            sample["internal_timing_ms"]["session_create"]
+            + sample["internal_timing_ms"]["prefill"]
+            + sample["internal_timing_ms"]["decode"]
+        )
+        / 1000.0
+        for sample in samples
+        if sample["arm"] == "stock"
+    ]
+    dpm_model_ready_request = [
+        sample["internal_timing_ms"]["dpm_turn"] / 1000.0
+        for sample in samples
+        if sample["arm"] == "dpm"
+    ]
+    dpm_pre_engine_setup = [
+        sample["internal_timing_ms"]["pre_engine_setup"] / 1000.0
+        for sample in samples
+        if sample["arm"] == "dpm"
+    ]
+    dpm_runtime_setup = [
+        sample["internal_timing_ms"]["dpm_runtime_setup"] / 1000.0
+        for sample in samples
+        if sample["arm"] == "dpm"
+    ]
     token_parity = all(
         token_ids[(index, "stock")] == token_ids[(index, "dpm")]
         for index in range(pair_index)
@@ -690,6 +743,22 @@ def main() -> int:
             ),
             "median_paired_latency_ratio": statistics.median(paired_ratios),
             "p95_paired_latency_ratio": percentile(paired_ratios, 0.95),
+            "phase_latency": {
+                "stock_engine_create": latency_summary(stock_engine_create),
+                "dpm_engine_create": latency_summary(dpm_engine_create),
+                "stock_model_ready_request": latency_summary(
+                    stock_model_ready_request
+                ),
+                "dpm_model_ready_durable_turn": latency_summary(
+                    dpm_model_ready_request
+                ),
+                "dpm_pre_engine_setup": latency_summary(dpm_pre_engine_setup),
+                "dpm_runtime_setup": latency_summary(dpm_runtime_setup),
+                "dpm_over_stock_model_ready_request_median_ratio": (
+                    statistics.median(dpm_model_ready_request)
+                    / statistics.median(stock_model_ready_request)
+                ),
+            },
         },
         "samples": samples,
     }
@@ -712,6 +781,10 @@ def main() -> int:
         "dpm_over_stock_median_latency_ratio": receipt["summary"][
             "dpm_over_stock_median_latency_ratio"
         ],
+        "dpm_over_stock_model_ready_request_median_ratio": (
+            receipt["summary"]["phase_latency"]
+            ["dpm_over_stock_model_ready_request_median_ratio"]
+        ),
     }
     print(json.dumps(compact, indent=2, sort_keys=True))
     return 0

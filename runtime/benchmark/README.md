@@ -30,6 +30,15 @@ DPM arm additionally includes its ordinary reduction, identity, durable-log,
 authenticated-catalog, and receipt work. Temporary-directory creation and the
 runner's result parsing are outside each per-arm latency.
 
+The receipt also separates engine creation from a model-ready request. For the
+stock arm, that request is session creation plus prefill and decode. For DPM,
+it is the complete durable `RunTurn`, including reduction, persistence,
+authenticated publication, prefill, and decode. These internal monotonic
+timings make a cold-process difference diagnosable; the external process wall
+time remains the primary symmetric metric. DPM exposes them only when the
+benchmark opts in with `--include_benchmark_timing=true`; normal CLI output
+does not gain a non-deterministic field.
+
 This is useful for the product question "what does the durable DPM harness add
 to a cold ordinary inference?" It is not a steady-state in-process tokens/sec
 benchmark. Results from one backend must not be represented as measurements of

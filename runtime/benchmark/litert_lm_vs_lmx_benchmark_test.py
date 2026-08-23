@@ -52,6 +52,7 @@ class BenchmarkHelpersTest(unittest.TestCase):
       self.assertIn(required, dpm)
       self.assertIn(required, stock)
     self.assertIn("--include_canonical_agent_input=true", dpm)
+    self.assertIn("--include_benchmark_timing=true", dpm)
 
   def test_validate_stock_result_rejects_prompt_template(self) -> None:
     result = {

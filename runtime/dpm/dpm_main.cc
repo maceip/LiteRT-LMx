@@ -86,6 +86,9 @@ ABSL_FLAG(bool, include_canonical_agent_input, false,
           "Include the exact model-visible canonical prompt in JSON output. "
           "This opt-in benchmark/debug field can contain private memory and "
           "user input.");
+ABSL_FLAG(bool, include_benchmark_timing, false,
+          "Include non-deterministic monotonic phase timings in JSON output. "
+          "This field is intended only for benchmark diagnostics.");
 
 namespace litert::lm {
 namespace {
@@ -96,6 +99,21 @@ constexpr absl::string_view kDPMCompositionImageProfile =
     "LITERT_LMX_DPM_COMPOSITION_IMAGE_V1";
 
 void DPMCompositionImageAnchor() {}
+
+using MonotonicClock = std::chrono::steady_clock;
+
+struct DPMMainTiming {
+  double pre_engine_setup_ms = 0.0;
+  double engine_create_ms = 0.0;
+  double dpm_runtime_setup_ms = 0.0;
+  double dpm_turn_ms = 0.0;
+  double helper_to_result_ms = 0.0;
+};
+
+double Milliseconds(MonotonicClock::time_point start,
+                    MonotonicClock::time_point end) {
+  return std::chrono::duration<double, std::milli>(end - start).count();
+}
 
 bool IsDecisionInputKind(DPMEvent::Kind kind) {
   return kind == DPMEvent::Kind::kUser || kind == DPMEvent::Kind::kTool ||
@@ -375,8 +393,7 @@ absl::StatusOr<const DPMTurnReceipt*> FindReceipt(
 absl::StatusOr<const DPMGuaranteeAvailability*> FindGuarantee(
     const DPMCapabilities& capabilities, DPMGuarantee guarantee) {
   const DPMGuaranteeAvailability* found = nullptr;
-  for (const DPMGuaranteeAvailability& candidate :
-       capabilities.guarantees) {
+  for (const DPMGuaranteeAvailability& candidate : capabilities.guarantees) {
     if (candidate.guarantee != guarantee) continue;
     if (found != nullptr) {
       return absl::DataLossError(
@@ -399,7 +416,8 @@ absl::Status PrintResult(const DPMTurnResult& result,
                          std::optional<Hash256> implementation_hash,
                          absl::string_view runtime_identity_assurance,
                          std::optional<Backend> configured_backend,
-                         bool include_canonical_agent_input) {
+                         bool include_canonical_agent_input,
+                         std::optional<DPMMainTiming> timing) {
   ABSL_ASSIGN_OR_RETURN(const DPMTurnReceipt* receipt,
                         FindReceipt(snapshot, result));
   nlohmann::ordered_json output = nlohmann::ordered_json::object();
@@ -434,8 +452,8 @@ absl::Status PrintResult(const DPMTurnResult& result,
       runtime_identity_assurance;
   identity["inference_profile_sha256"] =
       receipt->agent_backend_identity.has_value()
-          ? nlohmann::ordered_json(receipt->agent_backend_identity
-                                       ->inference_profile_hash.ToHex())
+          ? nlohmann::ordered_json(
+                receipt->agent_backend_identity->inference_profile_hash.ToHex())
           : nlohmann::ordered_json(nullptr);
   identity["dpm_reducer_contract_sha256"] =
       GetDeterministicDPMFactMapReducerContractHash().ToHex();
@@ -483,6 +501,15 @@ absl::Status PrintResult(const DPMTurnResult& result,
       receipt->canonical_agent_input.size();
   execution["agent_request_sha256"] = receipt->agent_request_hash.ToHex();
   execution["agent_transcript_sha256"] = receipt->agent_transcript_hash.ToHex();
+  if (timing.has_value()) {
+    execution["timing_ms"] = {
+        {"pre_engine_setup", timing->pre_engine_setup_ms},
+        {"engine_create", timing->engine_create_ms},
+        {"dpm_runtime_setup", timing->dpm_runtime_setup_ms},
+        {"dpm_turn", timing->dpm_turn_ms},
+        {"helper_to_result", timing->helper_to_result_ms},
+    };
+  }
   output["execution"] = std::move(execution);
   if (include_canonical_agent_input) {
     output["canonical_agent_input"] = receipt->canonical_agent_input;
@@ -495,8 +522,7 @@ absl::Status PrintResult(const DPMTurnResult& result,
       {"model_modification_required", false},
       {"model_repackaging_required", false},
       {"dpm_model_metadata_required", false},
-      {"verified_model_sha256",
-       receipt->agent_model_artifact_hash.ToHex()},
+      {"verified_model_sha256", receipt->agent_model_artifact_hash.ToHex()},
   };
   product["durable_log_recovery"] = {
       {"available", true},
@@ -591,6 +617,7 @@ std::optional<int64_t> PositiveFlagTimestamp(int64_t value) {
 }
 
 absl::Status MainHelper(int argc, char** argv) {
+  const MonotonicClock::time_point helper_start = MonotonicClock::now();
   absl::ParseCommandLine(argc, argv);
   absl::SetMinLogLevel(absl::LogSeverityAtLeast::kError);
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kError);
@@ -638,7 +665,8 @@ absl::Status MainHelper(int argc, char** argv) {
                        /*engine_was_loaded=*/false,
                        /*capabilities=*/nullptr, std::nullopt,
                        "not-observed-recovery-only", std::nullopt,
-                       absl::GetFlag(FLAGS_include_canonical_agent_input));
+                       absl::GetFlag(FLAGS_include_canonical_agent_input),
+                       std::nullopt);
   }
 
   const std::string input = absl::GetFlag(FLAGS_input);
@@ -675,15 +703,14 @@ absl::Status MainHelper(int argc, char** argv) {
   ABSL_ASSIGN_OR_RETURN(const Hash256 implementation_hash,
                         MeasureDPMImplementation());
 
+  const MonotonicClock::time_point engine_start = MonotonicClock::now();
   ABSL_ASSIGN_OR_RETURN(ModelAssets model_assets,
                         ModelAssets::Create(model_path));
-  ABSL_ASSIGN_OR_RETURN(
-      const Backend inference_backend,
-      GetBackendFromString(absl::GetFlag(FLAGS_backend)));
-  ABSL_ASSIGN_OR_RETURN(
-      EngineSettings engine_settings,
-      EngineSettings::CreateDefault(std::move(model_assets),
-                                    inference_backend));
+  ABSL_ASSIGN_OR_RETURN(const Backend inference_backend,
+                        GetBackendFromString(absl::GetFlag(FLAGS_backend)));
+  ABSL_ASSIGN_OR_RETURN(EngineSettings engine_settings,
+                        EngineSettings::CreateDefault(std::move(model_assets),
+                                                      inference_backend));
   auto& executor_settings = engine_settings.GetMutableMainExecutorSettings();
   const std::string runtime_library_dir =
       absl::GetFlag(FLAGS_runtime_library_dir);
@@ -695,9 +722,9 @@ absl::Status MainHelper(int argc, char** argv) {
     const bool is_directory = std::filesystem::is_directory(
         normalized_runtime_library_dir, directory_error);
     if (directory_error) {
-      return absl::InvalidArgumentError(absl::StrCat(
-          "Unable to inspect --runtime_library_dir: ",
-          directory_error.message()));
+      return absl::InvalidArgumentError(
+          absl::StrCat("Unable to inspect --runtime_library_dir: ",
+                       directory_error.message()));
     }
     if (!is_directory) {
       return absl::InvalidArgumentError(
@@ -732,22 +759,20 @@ absl::Status MainHelper(int argc, char** argv) {
   ABSL_ASSIGN_OR_RETURN(
       std::unique_ptr<Engine> engine,
       EngineFactory::CreateDefault(std::move(engine_settings)));
+  const MonotonicClock::time_point engine_end = MonotonicClock::now();
   const absl::Status strong_runtime_identity =
       engine->ValidateStrongRuntimeArtifactIdentity();
   ABSL_ASSIGN_OR_RETURN(
       std::unique_ptr<EngineDPMAgentRuntime> inference_runtime,
       EngineDPMAgentRuntime::Create(engine.get(),
                                     SessionConfig::CreateDefault()));
-  const Hash256 model_artifact_hash =
-      inference_runtime->GetModelArtifactHash();
+  const Hash256 model_artifact_hash = inference_runtime->GetModelArtifactHash();
   const std::optional<SessionHandoffIdentity> qualified_backend_identity =
       inference_runtime->GetQualifiedBackendIdentity();
   const absl::string_view runtime_identity_assurance =
-      !qualified_backend_identity.has_value()
-          ? "backend-identity-unavailable"
-          : strong_runtime_identity.ok()
-                ? "kernel-validated-loaded-image"
-                : "reproducibility-grade-loaded-image";
+      !qualified_backend_identity.has_value() ? "backend-identity-unavailable"
+      : strong_runtime_identity.ok()          ? "kernel-validated-loaded-image"
+                                     : "reproducibility-grade-loaded-image";
   ABSL_ASSIGN_OR_RETURN(
       std::unique_ptr<CanonicalWinnerDPMAgentRuntime> agent_runtime,
       CanonicalWinnerDPMAgentRuntime::Create(inference_runtime.get(),
@@ -799,14 +824,26 @@ absl::Status MainHelper(int argc, char** argv) {
         .response_timestamp_us = PositiveFlagTimestamp(response_timestamp),
     };
   }
+  const MonotonicClock::time_point turn_start = MonotonicClock::now();
   ABSL_ASSIGN_OR_RETURN(DPMTurnResult result, dpm_engine.RunTurn(request));
+  const MonotonicClock::time_point turn_end = MonotonicClock::now();
   ABSL_ASSIGN_OR_RETURN(DPMLogSnapshot final_snapshot, log->Snapshot());
-  return PrintResult(result, final_snapshot, storage_root,
-                     operation_was_committed,
-                     /*engine_was_loaded=*/true, &capabilities,
-                     implementation_hash,
-                     runtime_identity_assurance, inference_backend,
-                     absl::GetFlag(FLAGS_include_canonical_agent_input));
+  const DPMMainTiming timing{
+      .pre_engine_setup_ms = Milliseconds(helper_start, engine_start),
+      .engine_create_ms = Milliseconds(engine_start, engine_end),
+      .dpm_runtime_setup_ms = Milliseconds(engine_end, turn_start),
+      .dpm_turn_ms = Milliseconds(turn_start, turn_end),
+      .helper_to_result_ms = Milliseconds(helper_start, MonotonicClock::now()),
+  };
+  const std::optional<DPMMainTiming> reported_timing =
+      absl::GetFlag(FLAGS_include_benchmark_timing)
+          ? std::optional<DPMMainTiming>(timing)
+          : std::nullopt;
+  return PrintResult(
+      result, final_snapshot, storage_root, operation_was_committed,
+      /*engine_was_loaded=*/true, &capabilities, implementation_hash,
+      runtime_identity_assurance, inference_backend,
+      absl::GetFlag(FLAGS_include_canonical_agent_input), reported_timing);
 }
 
 }  // namespace
