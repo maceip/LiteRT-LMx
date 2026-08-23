@@ -82,6 +82,10 @@ ABSL_FLAG(int64_t, response_timestamp_us, 0,
           "Optional positive deterministic response timestamp.");
 ABSL_FLAG(bool, recover_only, false,
           "Recover an already committed operation without loading a model.");
+ABSL_FLAG(bool, include_canonical_agent_input, false,
+          "Include the exact model-visible canonical prompt in JSON output. "
+          "This opt-in benchmark/debug field can contain private memory and "
+          "user input.");
 
 namespace litert::lm {
 namespace {
@@ -394,7 +398,8 @@ absl::Status PrintResult(const DPMTurnResult& result,
                          const DPMCapabilities* capabilities,
                          std::optional<Hash256> implementation_hash,
                          absl::string_view runtime_identity_assurance,
-                         std::optional<Backend> configured_backend) {
+                         std::optional<Backend> configured_backend,
+                         bool include_canonical_agent_input) {
   ABSL_ASSIGN_OR_RETURN(const DPMTurnReceipt* receipt,
                         FindReceipt(snapshot, result));
   nlohmann::ordered_json output = nlohmann::ordered_json::object();
@@ -479,6 +484,9 @@ absl::Status PrintResult(const DPMTurnResult& result,
   execution["agent_request_sha256"] = receipt->agent_request_hash.ToHex();
   execution["agent_transcript_sha256"] = receipt->agent_transcript_hash.ToHex();
   output["execution"] = std::move(execution);
+  if (include_canonical_agent_input) {
+    output["canonical_agent_input"] = receipt->canonical_agent_input;
+  }
 
   nlohmann::ordered_json product = nlohmann::ordered_json::object();
   product["ordinary_litertlm_model"] = {
@@ -629,7 +637,8 @@ absl::Status MainHelper(int argc, char** argv) {
                        /*operation_was_committed=*/true,
                        /*engine_was_loaded=*/false,
                        /*capabilities=*/nullptr, std::nullopt,
-                       "not-observed-recovery-only", std::nullopt);
+                       "not-observed-recovery-only", std::nullopt,
+                       absl::GetFlag(FLAGS_include_canonical_agent_input));
   }
 
   const std::string input = absl::GetFlag(FLAGS_input);
@@ -796,7 +805,8 @@ absl::Status MainHelper(int argc, char** argv) {
                      operation_was_committed,
                      /*engine_was_loaded=*/true, &capabilities,
                      implementation_hash,
-                     runtime_identity_assurance, inference_backend);
+                     runtime_identity_assurance, inference_backend,
+                     absl::GetFlag(FLAGS_include_canonical_agent_input));
 }
 
 }  // namespace

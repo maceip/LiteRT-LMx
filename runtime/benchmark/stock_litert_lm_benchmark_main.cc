@@ -1,0 +1,265 @@
+// Copyright 2026 The ODML Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// A deliberately thin benchmark probe for an unmodified LiteRT-LM checkout.
+//
+// Keep this source compatible with the stock revision named by the comparison
+// receipt. It uses only the public Engine API shared by that revision and
+// LiteRT-LMx. The probe disables prompt templating and pins the same one-
+// candidate CPU-GREEDY sampling profile as DPM, so both runtimes consume the
+// same model-visible UTF-8 bytes. It contains no DPM code.
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/base/log_severity.h"     // from @com_google_absl
+#include "absl/flags/flag.h"            // from @com_google_absl
+#include "absl/flags/parse.h"           // from @com_google_absl
+#include "absl/log/globals.h"           // from @com_google_absl
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/status/statusor.h"       // from @com_google_absl
+#include "absl/strings/str_cat.h"       // from @com_google_absl
+#include "absl/strings/string_view.h"   // from @com_google_absl
+#include "nlohmann/json.hpp"            // from @nlohmann_json
+#include "runtime/engine/engine.h"
+#include "runtime/engine/engine_factory.h"
+#include "runtime/engine/engine_settings.h"
+#include "runtime/engine/io_types.h"
+#include "runtime/executor/executor_settings_base.h"
+#include "runtime/executor/llm_executor_settings.h"
+#include "runtime/proto/sampler_params.pb.h"
+
+ABSL_FLAG(std::string, model_path, "", "Path to an ordinary .litertlm model.");
+ABSL_FLAG(std::string, input_prompt_file, "",
+          "Path containing the exact model-visible prompt bytes.");
+ABSL_FLAG(std::string, backend, "cpu",
+          "Standard LiteRT-LM model-inference backend.");
+ABSL_FLAG(int, max_output_tokens, 32,
+          "Maximum number of CPU-GREEDY output tokens.");
+ABSL_FLAG(int, num_cpu_threads, 0,
+          "LiteRT CPU worker count; zero keeps the model default.");
+ABSL_FLAG(bool, enable_ynnpack, false,
+          "Delegate supported CPU operations to YNNPACK before XNNPACK.");
+
+namespace litert::lm {
+namespace {
+
+using MonotonicClock = std::chrono::steady_clock;
+
+double Milliseconds(MonotonicClock::time_point start,
+                    MonotonicClock::time_point end) {
+  return std::chrono::duration<double, std::milli>(end - start).count();
+}
+
+absl::StatusOr<std::string> ReadExactFile(const std::filesystem::path& path) {
+  if (path.empty()) {
+    return absl::InvalidArgumentError("--input_prompt_file is required.");
+  }
+  std::ifstream input(path, std::ios::binary);
+  if (!input.is_open()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Unable to open prompt file: ", path.string()));
+  }
+  std::string bytes((std::istreambuf_iterator<char>(input)),
+                    std::istreambuf_iterator<char>());
+  if (!input.eof() || input.bad()) {
+    return absl::DataLossError(
+        absl::StrCat("Unable to read prompt file: ", path.string()));
+  }
+  if (bytes.empty()) {
+    return absl::InvalidArgumentError("The exact prompt must be nonempty.");
+  }
+  return bytes;
+}
+
+absl::string_view TaskStateName(TaskState state) {
+  switch (state) {
+    case TaskState::kDone:
+      return "done";
+    case TaskState::kMaxNumTokensReached:
+      return "max_num_tokens_reached";
+    case TaskState::kUnknown:
+      return "unknown";
+    case TaskState::kCreated:
+      return "created";
+    case TaskState::kQueued:
+      return "queued";
+    case TaskState::kProcessing:
+      return "processing";
+    case TaskState::kFailed:
+      return "failed";
+    case TaskState::kDependentTaskFailed:
+      return "dependent_task_failed";
+    case TaskState::kCancelled:
+      return "cancelled";
+    case TaskState::kDependentTaskCancelled:
+      return "dependent_task_cancelled";
+    case TaskState::kLastCallbackQueued:
+      return "last_callback_queued";
+  }
+  return "invalid";
+}
+
+absl::Status MainHelper(int argc, char** argv) {
+  absl::ParseCommandLine(argc, argv);
+  absl::SetMinLogLevel(absl::LogSeverityAtLeast::kError);
+  absl::SetStderrThreshold(absl::LogSeverityAtLeast::kError);
+
+  const MonotonicClock::time_point total_start = MonotonicClock::now();
+  const std::string model_path = absl::GetFlag(FLAGS_model_path);
+  if (model_path.empty()) {
+    return absl::InvalidArgumentError("--model_path is required.");
+  }
+  ABSL_ASSIGN_OR_RETURN(std::string prompt,
+                        ReadExactFile(absl::GetFlag(FLAGS_input_prompt_file)));
+  const int max_output_tokens = absl::GetFlag(FLAGS_max_output_tokens);
+  if (max_output_tokens <= 0) {
+    return absl::InvalidArgumentError("--max_output_tokens must be positive.");
+  }
+  const int num_cpu_threads = absl::GetFlag(FLAGS_num_cpu_threads);
+  if (num_cpu_threads < 0) {
+    return absl::InvalidArgumentError("--num_cpu_threads cannot be negative.");
+  }
+
+  const MonotonicClock::time_point engine_start = MonotonicClock::now();
+  ABSL_ASSIGN_OR_RETURN(ModelAssets model_assets,
+                        ModelAssets::Create(model_path));
+  ABSL_ASSIGN_OR_RETURN(const Backend backend,
+                        GetBackendFromString(absl::GetFlag(FLAGS_backend)));
+  ABSL_ASSIGN_OR_RETURN(
+      EngineSettings engine_settings,
+      EngineSettings::CreateDefault(std::move(model_assets), backend));
+  auto& executor_settings = engine_settings.GetMutableMainExecutorSettings();
+  // Match dpm_main's deliberately cache-free identity and cold-process path.
+  executor_settings.SetCacheDir(":nocache");
+  executor_settings.SetDisableWeightCache(true);
+  executor_settings.SetDisableProgramCache(true);
+  if (backend == Backend::CPU) {
+    ABSL_ASSIGN_OR_RETURN(CpuConfig cpu_settings,
+                          executor_settings.MutableBackendConfig<CpuConfig>());
+    if (num_cpu_threads > 0) {
+      cpu_settings.number_of_threads = num_cpu_threads;
+    }
+    cpu_settings.enable_ynnpack = absl::GetFlag(FLAGS_enable_ynnpack);
+    executor_settings.SetBackendConfig(cpu_settings);
+  } else if (num_cpu_threads != 0 || absl::GetFlag(FLAGS_enable_ynnpack)) {
+    return absl::InvalidArgumentError(
+        "CPU tuning flags require --backend=cpu.");
+  }
+  ABSL_ASSIGN_OR_RETURN(
+      std::unique_ptr<Engine> engine,
+      EngineFactory::CreateDefault(std::move(engine_settings)));
+  const MonotonicClock::time_point engine_end = MonotonicClock::now();
+
+  const MonotonicClock::time_point session_start = MonotonicClock::now();
+  SessionConfig session_config = SessionConfig::CreateDefault();
+  session_config.SetNumOutputCandidates(1);
+  session_config.SetSamplerBackend(Backend::CPU);
+  session_config.SetApplyPromptTemplateInSession(false);
+  proto::SamplerParameters& sampler = session_config.GetMutableSamplerParams();
+  sampler.set_type(proto::SamplerParameters::GREEDY);
+  sampler.set_backend(proto::SamplerParameters::CPU);
+  sampler.set_k(0);
+  sampler.set_p(0.0f);
+  sampler.set_temperature(0.0f);
+  sampler.clear_seed();
+  ABSL_RETURN_IF_ERROR(
+      session_config.MaybeUpdateAndValidate(engine->GetEngineSettings()));
+  ABSL_ASSIGN_OR_RETURN(std::unique_ptr<Engine::Session> session,
+                        engine->CreateSession(session_config));
+  if (session == nullptr) {
+    return absl::InternalError("LiteRT-LM returned a null session.");
+  }
+  const MonotonicClock::time_point session_end = MonotonicClock::now();
+
+  const MonotonicClock::time_point prefill_start = MonotonicClock::now();
+  std::vector<InputData> inputs;
+  inputs.emplace_back(InputText(prompt));
+  ABSL_RETURN_IF_ERROR(session->RunPrefill(inputs));
+  const MonotonicClock::time_point prefill_end = MonotonicClock::now();
+
+  const MonotonicClock::time_point decode_start = MonotonicClock::now();
+  DecodeConfig decode_config = DecodeConfig::CreateDefault();
+  decode_config.SetMaxOutputTokens(max_output_tokens);
+  ABSL_ASSIGN_OR_RETURN(Responses responses, session->RunDecode(decode_config));
+  const MonotonicClock::time_point decode_end = MonotonicClock::now();
+  if (responses.GetTaskState() != TaskState::kDone &&
+      responses.GetTaskState() != TaskState::kMaxNumTokensReached) {
+    return absl::InternalError(
+        absl::StrCat("LiteRT-LM decode ended in state ",
+                     TaskStateName(responses.GetTaskState()), "."));
+  }
+  if (responses.GetTexts().size() != 1) {
+    return absl::DataLossError(
+        "LiteRT-LM did not return exactly one text candidate.");
+  }
+
+  nlohmann::ordered_json output = nlohmann::ordered_json::object();
+  output["status"] = "ok";
+  output["runtime"] = "stock-litert-lm-engine-api";
+  output["configured_model_inference_backend"] = GetBackendString(backend);
+  output["prompt_bytes"] = prompt.size();
+  output["decision_output"] = responses.GetTexts()[0];
+  output["response_token_ids"] =
+      responses.GetTokenIds().size() == 1
+          ? nlohmann::ordered_json(responses.GetTokenIds()[0])
+          : nlohmann::ordered_json::array();
+  output["task_state"] = TaskStateName(responses.GetTaskState());
+  output["profile"] = {
+      {"prompt_template_applied", false},
+      {"num_output_candidates", 1},
+      {"sampler_backend", "cpu"},
+      {"sampler_type", "greedy"},
+      {"temperature", 0.0},
+      {"top_k", 0},
+      {"top_p", 0.0},
+      {"seed_present", false},
+      {"max_output_tokens", max_output_tokens},
+      {"cache_mode", "disabled"},
+      {"num_cpu_threads", backend == Backend::CPU ? num_cpu_threads : 0},
+      {"enable_ynnpack",
+       backend == Backend::CPU && absl::GetFlag(FLAGS_enable_ynnpack)},
+  };
+  output["timing_ms"] = {
+      {"engine_create", Milliseconds(engine_start, engine_end)},
+      {"session_create", Milliseconds(session_start, session_end)},
+      {"prefill", Milliseconds(prefill_start, prefill_end)},
+      {"decode", Milliseconds(decode_start, decode_end)},
+      {"probe_total", Milliseconds(total_start, decode_end)},
+  };
+  std::cout << output.dump() << std::endl;
+  return absl::OkStatus();
+}
+
+}  // namespace
+}  // namespace litert::lm
+
+int main(int argc, char** argv) {
+  const absl::Status status = litert::lm::MainHelper(argc, argv);
+  if (!status.ok()) {
+    std::cerr << "Stock LiteRT-LM benchmark probe error: " << status
+              << std::endl;
+    return 1;
+  }
+  return 0;
+}
