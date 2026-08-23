@@ -11,23 +11,29 @@
   var descEl = document.getElementById('workloadDesc');
   var tabs = Array.prototype.slice.call(document.querySelectorAll('.wl-tab'));
 
+  // `graded` marks the fields where a direction is genuinely better. The two
+  // count fields describe how much input or output was processed, not a
+  // performance objective: an early EOS lowers the decode count without being
+  // a regression, and extra context raises the prefill count without being
+  // worse. Those rows render a value with no delta and no colour.
   var METRICS = [
-    { key: 'init_time_in_second',            label: 'Initialization',        unit: 's',        lowerIsBetter: true },
-    { key: 'time_to_first_token_in_second',  label: 'Time to first token',   unit: 's',        lowerIsBetter: true },
-    { key: 'last_prefill_token_count',       label: 'Prefill tokens',        unit: 'tokens',   lowerIsBetter: true },
-    { key: 'last_prefill_tokens_per_second', label: 'Prefill throughput',    unit: 'tokens/s', lowerIsBetter: false },
-    { key: 'last_decode_token_count',        label: 'Decode tokens',         unit: 'tokens',   lowerIsBetter: false },
-    { key: 'last_decode_tokens_per_second',  label: 'Decode throughput',     unit: 'tokens/s', lowerIsBetter: false }
+    { key: 'init_time_in_second',            label: 'Initialization',      unit: 's',        graded: true,  lowerIsBetter: true },
+    { key: 'time_to_first_token_in_second',  label: 'Time to first token', unit: 's',        graded: true,  lowerIsBetter: true },
+    { key: 'last_prefill_token_count',       label: 'Prefill tokens',      unit: 'tokens',   graded: false },
+    { key: 'last_prefill_tokens_per_second', label: 'Prefill throughput',  unit: 'tokens/s', graded: true,  lowerIsBetter: false },
+    { key: 'last_decode_token_count',        label: 'Decode tokens',       unit: 'tokens',   graded: false },
+    { key: 'last_decode_tokens_per_second',  label: 'Decode throughput',   unit: 'tokens/s', graded: true,  lowerIsBetter: false }
   ];
 
   var FOOTPRINT = [
-    { key: 'event_log_per_turn',         label: 'Event log',                  note: 'Appended per turn' },
-    { key: 'turn_receipt',               label: 'Turn receipt',               note: 'Written per turn' },
-    { key: 'canonical_replay_entry',     label: 'Canonical replay entry',     note: 'Written once per request key' },
+    // The event log is one append-only file whose model events inline the
+    // turn receipt, so log and receipt bytes are a single measurable quantity.
+    { key: 'event_log_per_turn',         label: 'Event log, receipts inlined', note: 'Appended per turn' },
+    { key: 'canonical_replay_entry',     label: 'Canonical replay entry',      note: 'Written once per request key' },
     // dpm_main passes a null checkpoint repository, so nothing ships that
     // writes these two. They are listed so the rows exist once one does.
-    { key: 'session_checkpoint_capsule', label: 'Session checkpoint capsule', note: 'No shipped entry point writes this' },
-    { key: 'capsule_restore_evidence',   label: 'Capsule restore evidence',   note: 'No shipped entry point writes this' }
+    { key: 'session_checkpoint_capsule', label: 'Session checkpoint capsule',  note: 'No shipped entry point writes this' },
+    { key: 'capsule_restore_evidence',   label: 'Capsule restore evidence',    note: 'No shipped entry point writes this' }
   ];
 
   var EMPTY = '—';
@@ -103,7 +109,7 @@
         m.label, m.unit,
         fmt(s, m.unit), fmt(d, m.unit),
         w[0], w[1],
-        delta(s, d, m.lowerIsBetter)
+        m.graded ? delta(s, d, m.lowerIsBetter) : null
       ));
     });
     reveal(rowsEl);

@@ -1,5 +1,5 @@
 {
-  "_comment": "The `stock` columns come from `litert-lm benchmark`. The `dpm` columns have no harness yet: `litert-lm benchmark` never calls into runtime/dpm, so its output must NOT be pasted into a `dpm` object. Leave them null until a DPM-aware harness exists. Collect `footprint` by sizing each artifact path separately under a --storage_root after a known number of dpm_main turns. Any field left null renders as an em dash. Record device, backend, activation data type, token counts, run count and date in `environment`.",
+  "_comment": "The `stock` columns come from `litert-lm benchmark`. The `dpm` columns have no harness yet: `litert-lm benchmark` never calls into runtime/dpm, so its output must NOT be pasted into a `dpm` object. Leave them null until a DPM-aware harness exists. For `footprint`, the event log is one append-only file whose model events inline the turn receipt, so those bytes are reported together; capsule rows stay null because dpm_main passes a null checkpoint repository. Any field left null renders as an em dash. Record device, backend, activation data type, token counts, run count and date in `environment`.",
   "environment": {
     "model": null,
     "backend": null,
@@ -73,23 +73,19 @@
     }
   },
   "footprint": {
-    "session_checkpoint_capsule": {
-      "stock": null,
-      "dpm": null
-    },
-    "capsule_restore_evidence": {
-      "stock": null,
-      "dpm": null
-    },
-    "turn_receipt": {
-      "stock": null,
-      "dpm": null
-    },
     "event_log_per_turn": {
       "stock": null,
       "dpm": null
     },
     "canonical_replay_entry": {
+      "stock": null,
+      "dpm": null
+    },
+    "session_checkpoint_capsule": {
+      "stock": null,
+      "dpm": null
+    },
+    "capsule_restore_evidence": {
       "stock": null,
       "dpm": null
     }

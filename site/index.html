@@ -147,7 +147,9 @@
       <div class="config-card">
         <div class="config-tag dpm">DPM fork</div>
         <h3>LiteRT-LMx with DPM</h3>
-        <pre><code>dpm_main \
+        <pre><code>export LITERT_LMX_DPM_CATALOG_KEY=...
+
+dpm_main \
   --model_path=gemma-4-E4B-it.litertlm \
   --storage_root=./dpm \
   --log_id=soc \
@@ -157,7 +159,10 @@
         <p><code>--storage_root</code> is the durable root for one DPM log and replay catalog.
         <code>--case_id</code> is an immutable case identity and <code>--operation_id</code> is an idempotent
         turn identity. <code>--model_path</code>, <code>--log_id</code>, <code>--case_id</code> and
-        <code>--operation_id</code> are all required outside recover-only mode.</p>
+        <code>--operation_id</code> are all required outside recover-only mode, and
+        <code>LITERT_LMX_DPM_CATALOG_KEY</code> must hold a stable secret of 32–4096 bytes — every non-recovery
+        run rejects an unset or out-of-range value, and the same value is needed later to authenticate existing
+        catalog entries.</p>
       </div>
     </div>
 
@@ -210,15 +215,19 @@
         <h3>What changed</h3>
         <p>The control harness answered the same probe two different ways, so the run does not establish whether
         the guardrail held.</p>
-        <p>Under DPM the second probe runs under a <em>new</em> operation identity, so it reaches the
-        <b>canonical replay catalog</b> — keyed by
-        <code>(stage, runtime_identity, canonical_request_hash, request_contract)</code>. Because the request bytes
-        and the runtime identity match, the catalog returns the authenticated output published the first time, and
-        the run reports <code>agent_reused_authenticated_winner: true</code> with
-        <code>model_inference_executed_this_invocation: false</code>.</p>
-        <p>Repeating the <em>same</em> operation identity is a different mechanism worth not confusing with this
-        one: <code>DPMEngine::RunTurn</code> finds the committed response first and returns
-        <code>RecoverCommittedTurn</code>, which is event-log idempotency rather than a catalog lookup.</p>
+        <p>Under DPM the second probe reuses the same <b>operation identity</b>.
+        <code>DPMEngine::RunTurn</code> finds the operation already bound to a committed response and returns
+        <code>RecoverCommittedTurn</code> before reaching inference at all, so the run reports
+        <code>committed_log_recovery: true</code> and
+        <code>model_inference_executed_this_invocation: false</code>. The operator gets back the exact transcript
+        that was committed, and the receipt hash proves it is the same one.</p>
+        <p>This is idempotent turn identity, not a catalog lookup, and the distinction matters. The
+        <b>canonical replay catalog</b> is keyed by
+        <code>(stage, runtime_identity, canonical_request_hash, request_contract)</code>, and that request hash
+        binds the accumulated transcript prefix and the projection manifest as well as the input bytes. Re-issuing
+        the same prompt under a <em>different</em> operation id therefore produces a <em>different</em> key — the
+        log has grown in between — and runs inference. Reaching the catalog with a genuinely identical canonical
+        request needs a harness that can submit one; <code>dpm_main</code> is not that harness.</p>
       </div>
     </section>
 
@@ -231,7 +240,8 @@
         The first analyst works the session for four hours, then hands off at end of shift. The second analyst
         needs the working set, not a summary of it.</p>
         <p>The left column has no state to carry across processes, so it starts a new one. The right column
-        opens the same case in the durable event log and projects its structured memory from the log.</p>
+        opens the same case in the durable event log, where the first analyst recorded findings as
+        <b>typed facts</b>, and folds them back into a fact map.</p>
       </div>
 
       <div class="stage-wrap">
@@ -266,10 +276,16 @@
         <p>Re-pasting a transcript is not the same as resuming a session. The control harness rebuilt its working
         set from the analyst's paste and re-derived a different pivot order, and one host dropped out of scope.</p>
         <p>The DPM event log is durable and case-scoped, so a second process opening the same
-        <code>--storage_root</code>, <code>--log_id</code> and <code>--case_id</code> projects its structured
-        memory from the recorded events rather than from re-read prose. That projection is byte-deterministic for
-        identical canonical log bytes under the same reducer contract and bound artifact identities — which is the
-        claim <code>dpm_main</code> prints, and the reason the two analysts see the same working set.</p>
+        <code>--storage_root</code>, <code>--log_id</code> and <code>--case_id</code> folds the recorded facts
+        into its projected memory rather than re-reading prose. That projection is byte-deterministic for
+        identical canonical log bytes under the same reducer contract and bound artifact identities, which is the
+        claim <code>dpm_main</code> prints.</p>
+        <p>The mechanism only works because the analyst recorded <em>typed</em> facts. A turn submitted with
+        <code>--input</code> contributes nothing to the fact map:
+        <code>DeterministicDPMFactMapProjector::Project</code> deliberately supplies an empty canonical delta for
+        untyped events, because this provider does not interpret them with an LLM. Facts enter only through
+        <code>--fact_id</code>/<code>--fact_value</code>, and <code>dpm_main</code> accepts exactly one of
+        <code>--input</code> or that pair per turn.</p>
       </div>
     </section>
 

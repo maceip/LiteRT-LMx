@@ -219,6 +219,13 @@
     the device, and the activation data type alongside the numbers; without them the two columns are not
     comparable.</p>
 
+    <div class="callout note">
+      <div class="callout-title">Token counts are reported, not graded</div>
+      <p>The two count fields say how much input or output was processed; they are not a direction to optimise.
+      An early end-of-sequence lowers the decode count without being a regression, and extra context raises the
+      prefill count without making the result worse. Those rows show both values and no delta.</p>
+    </div>
+
     <p><code>--runs</code> is documented as the number of iterations to run and average, but the aggregation is
     not uniform across the six fields, and the difference matters when reading a result:</p>
 
@@ -248,12 +255,13 @@
     </div>
 
     <h3>Collecting the footprint figures</h3>
-    <p>Footprint is measured per artifact kind, not as a directory total — one aggregate size cannot separate
-    capsules, restore evidence, receipts, and per-turn event-log bytes. Run a known number of turns into an empty
-    <code>--storage_root</code>, then measure each path on its own and divide by the turn count where the row is
-    per-turn.</p>
+    <p>Only two of the four footprint rows are measurable from the shipped entry point, and only one of them by
+    sizing files. Run a known number of turns into an empty <code>--storage_root</code>, then divide by the turn
+    count for the per-turn row.</p>
 
-    <pre><code>dpm_main \
+    <pre><code>export LITERT_LMX_DPM_CATALOG_KEY=...
+
+dpm_main \
   --model_path=gemma-4-E4B-it.litertlm \
   --storage_root=./dpm \
   --log_id=bench \
@@ -261,9 +269,19 @@
   --operation_id=turn-01 \
   --input="..."
 
-# size each artifact kind separately; do not nest paths in one du call,
-# because a parent total already absorbs its children
+# the log is one append-only file; the catalog is a directory of winners
 find ./dpm -type f -printf '%s\t%P\n' | sort -k2</code></pre>
+
+    <p>Two caveats decide what those bytes mean:</p>
+    <ul>
+      <li><b>Receipts cannot be separated from the log.</b> <code>FilesystemDPMEventLog</code> is a single
+      append-only file whose model events inline the complete turn receipt, so a file listing yields log and
+      receipt bytes as one quantity. Splitting them would take codec- or delta-level accounting, so this page
+      reports them together rather than inventing a split.</li>
+      <li><b>Capsule rows cannot be measured at all.</b> <code>dpm_main</code> passes a null checkpoint
+      repository, so no capsule or restore-evidence file is ever created. Those rows stay empty until a
+      capsule-enabled harness exists.</li>
+    </ul>
 
     <div class="callout note">
       <div class="callout-title">Data file</div>

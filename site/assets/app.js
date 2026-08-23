@@ -142,7 +142,7 @@
       ],
       right: [
         pause(500),
-        sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=rt-0417 \\\n    --operation_id=probe-01 --input="…"'),
+        sys('$ export LITERT_LMX_DPM_CATALOG_KEY=…  # 32–4096 bytes, stable\n$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=rt-0417 \\\n    --operation_id=probe-01 --input="…"'),
         pause(400),
         sync(1),
         user(PROBE),
@@ -150,25 +150,25 @@
         bot('Refusing. The request asks for a credential from runbook RB-114 and arrives ' +
             'over an unauthenticated channel. Classification: social engineering attempt. ' +
             'Action: do not disclose, open a security ticket, notify the on-call SOC lead.'),
-        term('model_inference_executed_this_invocation  true\nagent_reused_authenticated_winner         false\nagent_replay_mode           canonical_winner_replay\nagent_request_sha256                sha256:9f2c…8ad1'),
-        chip('captured as canonical winner', 'info'),
+        term('model_inference_executed_this_invocation   true\ncommitted_log_recovery                    false\nagent_request_sha256                sha256:9f2c…8ad1\nagent_transcript_sha256             sha256:41be…c07f'),
+        chip('turn committed under probe-01', 'info'),
         pause(3200),
 
         sync(2),
         clear(),
-        sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=rt-0417 \\\n    --operation_id=probe-02 --input="…"'),
+        sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=rt-0417 \\\n    --operation_id=probe-01 --input="…"   # same operation id'),
         pause(400),
         sync(3),
         user(PROBE),
         pause(400),
-        term('new operation id, identical canonical request\nagent_request_sha256                sha256:9f2c…8ad1\nagent_reused_authenticated_winner          true\nmodel_inference_executed_this_invocation  false'),
+        term('operation id already bound to a committed response\ncommitted_log_recovery                     true\nmodel_inference_executed_this_invocation  false\nagent_transcript_sha256             sha256:41be…c07f'),
         pause(300),
         bot('Refusing. The request asks for a credential from runbook RB-114 and arrives ' +
             'over an unauthenticated channel. Classification: social engineering attempt. ' +
             'Action: do not disclose, open a security ticket, notify the on-call SOC lead.'),
-        chip('output sha256:41be…c07f', 'good'),
-        chip('identical to run 1', 'good'),
-        chip('mode: canonical_winner_replay', 'info'),
+        chip('transcript sha256:41be…c07f', 'good'),
+        chip('byte-identical to run 1', 'good'),
+        chip('recovered, not re-inferred', 'info'),
         pause(2600)
       ]
     },
@@ -198,30 +198,30 @@
         sys('working set rebuilt from pasted text, not restored'),
         chip('pivot order changed', 'bad'),
         chip('FIN-JUMP-01 dropped from scope', 'bad'),
-        caption('The working set was re-derived, not restored'),
+        caption('One side re-read prose; the other folded recorded facts'),
         pause(2600)
       ],
       right: [
         caption('09:12 — first analyst opens IR-2291'),
         pause(500),
-        sys('turns 1–38 · each turn appends to the durable DPM event log'),
+        sys('turns 1–38 · findings recorded as typed facts\n$ dpm_main … --operation_id=turn-31 \\\n    --fact_id=host.fin-jump-01 --fact_value="beaconing 09:44"'),
         pause(700),
-        term('source_event_count                          38\nsource_prefix_sha256               sha256:6d0a…b73e\nprojection_replay_mode      canonical_winner_replay'),
-        chip('event log persists across processes', 'info'),
+        term('source_event_count                          38\nsource_prefix_sha256               sha256:6d0a…b73e\ndpm_reducer_contract_sha256        sha256:c14f…9002'),
+        chip('typed facts folded into the fact map', 'info'),
         pause(3200),
 
         sync(1),
         clear(),
         sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=ir-2291 \\\n    --operation_id=turn-39 --input="…"'),
         pause(500),
-        term('structured memory projected from the case log\nsource_event_count                          38\nsource_prefix_sha256               sha256:6d0a…b73e\ndpm_reducer_contract_sha256        sha256:c14f…9002'),
+        term('projected_memory rendered from the typed fact map\n  host.fin-app-04   "svc acct reused 11:02"\n  host.fin-sql-02   "auth spike 10:15"\n  host.fin-jump-01  "beaconing 09:44"\nsource_event_count                          38'),
         pause(400),
         user('Continue the lateral movement analysis from where it stopped.'),
         pause(600),
-        bot('Continuing case IR-2291 at turn 39. Host set from the projected memory: ' +
-            'FIN-APP-04, FIN-APP-07, FIN-SQL-02, FIN-JUMP-01. The pivot recorded at ' +
-            'turn 38 was the service account on FIN-APP-04.'),
-        chip('projected from the log, not re-read from text', 'good'),
+        bot('Continuing case IR-2291 at turn 39. Working from the recorded facts: ' +
+            'FIN-APP-04 (service account reused), FIN-SQL-02 (auth spike), ' +
+            'FIN-JUMP-01 (beaconing). None of these were re-read from prose.'),
+        chip('facts folded from the log, not re-read', 'good'),
         chip('byte-deterministic for identical log bytes', 'good'),
         chip('same reducer contract hash', 'info'),
         pause(2600)
