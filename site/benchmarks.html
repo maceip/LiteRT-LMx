@@ -110,217 +110,92 @@
 
     <h1>Benchmarks</h1>
 
-    <p class="lede">This page is the measurement counterpart to <a href="./index.html">DPM in practice</a>. It
-    compares unmodified LiteRT-LM against this fork on the same model and the same decode configuration, using the
-    six fields the benchmark harness reports. The left column is the control; the right column is the fork.</p>
+    <p class="lede">This page measures what DPM is for: remembering structured facts durably and recalling them
+    as a conversation and its memory grow. The benchmark is a small user journey, not process startup and not a
+    synthetic token throughput suite.</p>
 
     <div class="callout warn" id="data-state">
       <div class="callout-title">Measurement status</div>
-      <p><b>No measurement results are committed to this repository.</b> The tables below are wired to
-      <code>assets/benchmarks.json</code>, which currently holds no values; every figure renders as
-      <code>—</code> until a run populates it. Nothing on this page should be read as a measured result.</p>
-      <p>The control column has a command behind it today. <b>The DPM column does not</b>: no DPM-aware benchmark
-      harness exists in this repository, so there is currently no correct way to fill it in. See
-      <a href="#reproduce">Producing the numbers</a> for what would be required.</p>
+      <p>No run is recorded on this page yet. The harness exists —
+      <code>runtime/benchmark/dpm_memory_benchmark.py</code> — and every figure below fills in from the receipt it
+      emits. Nothing here should be read as a measured result until it does.</p>
     </div>
 
-    <h2 id="metrics">What is measured</h2>
-    <p>Both harnesses report the same six values through <code>BenchmarkInfo</code>. The definitions below are the
-    ones carried by the API itself.</p>
+    <h2 id="arms">Three arms, not two</h2>
+    <p>A two-way stock-versus-fork comparison would charge all of DPM's replay cost to the memory library. The
+    harness runs a third arm in between so the two costs separate:</p>
 
     <table class="api-table">
-      <thead><tr><th>Field</th><th>Definition</th><th>Unit</th></tr></thead>
+      <thead><tr><th>Arm</th><th>What it runs</th></tr></thead>
       <tbody>
-        <tr><td><code>init_time_in_second</code></td><td>The time to initialize the engine and the conversation.</td><td>s</td></tr>
-        <tr><td><code>time_to_first_token_in_second</code></td><td>The time to the first token.</td><td>s</td></tr>
-        <tr><td><code>last_prefill_token_count</code></td><td>The number of tokens in the last prefill.</td><td>tokens</td></tr>
-        <tr><td><code>last_prefill_tokens_per_second</code></td><td>The number of tokens processed per second in the last prefill.</td><td>tokens/s</td></tr>
-        <tr><td><code>last_decode_token_count</code></td><td>The number of tokens in the last decode.</td><td>tokens</td></tr>
-        <tr><td><code>last_decode_tokens_per_second</code></td><td>The number of tokens processed per second in the last decode.</td><td>tokens/s</td></tr>
+        <tr><td><b>Stock incremental</b></td><td>Pinned unmodified LiteRT-LM. One resident engine and one ordinary stateful session per journey; only the current calibrated turn is prefilled, so prior state stays in the session's KV cache.</td></tr>
+        <tr><td><b>Direct full replay</b></td><td>LiteRT-LMx engine, fresh session, executing the exact physical request captured at the DPM-to-engine boundary — same replay work, but no reducer, log, catalog, or receipt.</td></tr>
+        <tr><td><b>Durable DPM</b></td><td>The production <code>DPMEngine::RunTurn</code> path: deterministic reduction, durable event logging, authenticated winner publication, inference, and a committed receipt.</td></tr>
       </tbody>
     </table>
 
-    <p>DPM does not change the model, the delegate, or the sampler, so decode throughput is the metric least
-      likely to move. The metrics it is expected to affect are the ones tied to establishing a turn: a canonical
-      winner replay returns a published output without running inference at all, and log append, projection, and
-      receipt writing add work around each turn. Whether those effects are net positive on a given device is what
-      a run on this page is meant to settle.</p>
+    <p>Which answers two questions independently. How much does the fresh full-replay strategy cost against
+    ordinary resident incremental inference? And once that replay is held constant, what does DPM's own
+    reduction, durability, authentication and receipt work add on top?</p>
 
-    <h2 id="scenarios">Workloads</h2>
-    <p>Three workloads are defined, because per-turn overhead and replay benefit do not show up in the same run.
-    Select one to change both columns. Only the first is collectable with the shipped tooling — each tab says
-    what it needs.</p>
+    <h2 id="journeys">The journey</h2>
+    <p>Two journeys repeat across six checkpoints. One remembers <code>benchmark.anchor</code> and recalls it
+    immediately and again after eight committed turns, with structured memory byte-identical throughout. The
+    other grows structured memory from one fact to eight, measuring the remember and the recall turn at each
+    end.</p>
+    <p>Every required recall must return the right value, and DPM must reproduce the exact request, structured
+    memory, output bytes and processed token IDs in independent stores. Engine initialization and warmup are
+    recorded but excluded from every primary metric.</p>
 
-    <table class="api-table">
-      <thead><tr><th>Workload</th><th>Stock column</th><th>DPM column</th></tr></thead>
-      <tbody>
-        <tr><td>Cold start</td><td>Collectable (see below)</td><td>Needs a DPM-aware harness</td></tr>
-        <tr><td>Multi-turn session</td><td>Needs a stateful harness</td><td>Needs a DPM-aware harness</td></tr>
-        <tr><td>Repeated request</td><td>Needs a harness that resubmits identical canonical request bytes</td><td>Same, plus DPM-aware</td></tr>
-      </tbody>
-    </table>
+    <p class="bench-env" id="benchEnv">environment not recorded</p>
+    <div id="cellRows"></div>
 
-    <div class="workload-tabs" role="tablist" aria-label="Workload">
-      <button role="tab" class="wl-tab active" data-workload="cold" aria-selected="true">Cold start</button>
-      <button role="tab" class="wl-tab" data-workload="multiturn" aria-selected="false">Multi-turn session</button>
-      <button role="tab" class="wl-tab" data-workload="restore" aria-selected="false">Repeated request</button>
-    </div>
-    <p class="workload-desc" id="workloadDesc"></p>
+    <h2 id="checks">What the run asserts</h2>
+    <p>The receipt carries pass/fail claims alongside the timings. A latency number from a run whose fairness
+    controls did not hold is not a comparison.</p>
+    <div id="checkRows"></div>
 
-    <!-- ============ the two-column comparison ============ -->
-    <div class="bench-stage" id="benchStage">
-      <div class="bench-head">
-        <div class="bench-col-head">
-          <span class="pane-badge stock">Stock LiteRT-LM</span>
-          <span class="pane-model" id="benchModelL">gemma-4-E4B-it · gpu</span>
-        </div>
-        <div class="bench-metric-head">Metric</div>
-        <div class="bench-col-head right">
-          <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
-          <span class="pane-model" id="benchModelR">gemma-4-E4B-it · gpu</span>
-        </div>
-      </div>
-      <div class="bench-rows" id="benchRows"></div>
-    </div>
+    <h2 id="reproduce">Running it</h2>
+    <p>The stock arm compiles against a pinned upstream revision in a disposable checkout, and the builder
+    refuses tracked changes before and after the build:</p>
 
-    <h2 id="footprint">Durable footprint</h2>
-    <p>The fork writes durable artifacts the control does not. In the only shipped workflow, that means the
-    append-only event log — whose model events carry the turn receipt inline — and the replay catalog. Those are
-    the two a deployment has to size storage against. Session checkpoint capsules and restore evidence are listed
-    below as unwired library surface: <code>dpm_main</code> passes a null checkpoint repository, so nothing writes
-    them today.</p>
+    <pre><code>git worktree add --detach /tmp/litert-lm-stock \
+  a8a8c4456e611cd84ee21ea92044993cf0f12486
 
-    <div class="bench-stage" id="footprintStage">
-      <div class="bench-head">
-        <div class="bench-col-head"><span class="pane-badge stock">Stock LiteRT-LM</span></div>
-        <div class="bench-metric-head">Artifact</div>
-        <div class="bench-col-head right"><span class="pane-badge dpm">LiteRT-LMx · DPM</span></div>
-      </div>
-      <div class="bench-rows" id="footprintRows"></div>
-    </div>
+python3 runtime/benchmark/build_stock_litert_lm_benchmark.py \
+  --stock_checkout=/tmp/litert-lm-stock \
+  --expected_revision=a8a8c4456e611cd84ee21ea92044993cf0f12486 \
+  --metadata_output=/tmp/litert-lm-stock-build.json</code></pre>
 
-    <h2 id="limits">Committed limits</h2>
-    <p>These are not measurements. They are the bounds the DPM runtime enforces on <b>individual</b> fields and
-    artifacts, taken from the constants in <code>runtime/dpm</code>. They bound the size of any single artifact;
-    they do <b>not</b> cap total storage. The event log appends a record per turn and the replay catalog holds one
-    winner per request key, and neither collection has a total-size limit here, so a long-running deployment can
-    exceed any figure in this table many times over.</p>
+    <p>Then build both resident probes and run the comparison against the unchanged published artifact:</p>
 
-    <table class="api-table">
-      <thead><tr><th>Constant</th><th>Value</th><th>Bounds</th></tr></thead>
-      <tbody>
-        <tr><td><code>kMaximumCanonicalReplayContractBytes</code></td><td>16 KiB</td><td>Request contract stored per catalog key</td></tr>
-        <tr><td><code>kMaximumCanonicalReplayOutputBytes</code></td><td>64 MiB</td><td>Canonical output stored per catalog key</td></tr>
-        <tr><td><code>kMaximumCapsuleEvidenceEnvelopeBytes</code></td><td>8 GiB</td><td>Capsule evidence envelope</td></tr>
-        <tr><td><code>kMaximumCapsuleEvidencePrefillChunks</code></td><td>65,536</td><td>Prefill chunks recorded per capsule</td></tr>
-        <tr><td><code>kMaximumCapsuleEvidencePrefillTextBytes</code></td><td>16 MiB</td><td>Prefill text recorded per capsule</td></tr>
-        <tr><td><code>kMaximumCapsuleEvidenceTokenIds</code></td><td>1,000,000</td><td>Token IDs recorded per capsule</td></tr>
-        <tr><td><code>kMaximumCapsuleEvidenceGenerationTokens</code></td><td>1,000,000</td><td>Generation tokens recorded per capsule</td></tr>
-        <tr><td><code>kMaximumCapsuleEvidenceShapeInvocations</code></td><td>1,000,000</td><td>Shape invocations recorded per capsule</td></tr>
-        <tr><td><code>kMaximumCapsuleEvidenceLogIdBytes</code></td><td>16 KiB</td><td>Event log identifier</td></tr>
-        <tr><td><code>kMaximumCapsuleEvidenceKeyIdBytes</code></td><td>1 KiB</td><td>Key identifier</td></tr>
-      </tbody>
-    </table>
+    <pre><code>bazelisk build \
+  //runtime/benchmark:dpm_memory_benchmark_main \
+  //runtime/benchmark:stock_litert_lm_benchmark_main
 
-    <h2 id="reproduce">Producing the numbers</h2>
-    <p>The control column comes from <code>litert-lm benchmark</code>:</p>
+python3 runtime/benchmark/dpm_memory_benchmark.py \
+  --model=/path/to/gemma-4-E2B-it.litertlm \
+  --stock_binary=/tmp/litert-lm-stock/bazel-bin/runtime/benchmark/stock_litert_lm_benchmark_main \
+  --lmx_binary=bazel-bin/runtime/benchmark/dpm_memory_benchmark_main \
+  --stock_checkout=/tmp/litert-lm-stock \
+  --lmx_checkout="$PWD" \
+  --backend=cpu --num_cpu_threads=4 \
+  --max_output_tokens=16 --duration_seconds=600 \
+  --output=/tmp/litert-lm-vs-lmx-memory-10m.json</code></pre>
 
-    <pre><code>litert-lm benchmark \
-  gemma-4-E4B-it.litertlm \
-  --prefill-tokens=256 \
-  --decode-tokens=256 \
-  --runs=5</code></pre>
+    <p>By default 80% of the window goes to the paired direct/DPM probe and the remainder to stock incremental.
+    The runner finishes whole journeys, so measured time can slightly exceed the target. <code>--quick_smoke</code>
+    runs one reduced cycle per probe first.</p>
 
-    <p>Record the backend, the device, and the activation data type alongside the numbers; without them the two
-    columns are not comparable.</p>
+    <p>Paste the resulting receipt into <code>site/assets/benchmarks.json</code>. This page reads that format
+    directly, so nothing needs reshaping and the measurement-status notice above hides itself.</p>
 
-    <p>Two details decide what the output means. The CLI prints prefill speed, decode speed, init time and
-    time to first token; it computes the two token counts but does not emit them, so read those from
-    <code>BenchmarkInfo</code> through the Python API rather than substituting the
-    <code>--prefill-tokens</code>/<code>--decode-tokens</code> arguments, which are requested sizes. And the
-    command above suits the in-process workloads only: <code>run_benchmark</code> warms up and then runs every
-    iteration in one process, so a cold-start sample needs its own launch:</p>
-
-    <pre><code>for i in $(seq 1 5); do
-  litert-lm benchmark gemma-4-E4B-it.litertlm \
-    --prefill-tokens=256 --decode-tokens=256 \
-    --runs=1 --skip-warmup
-done</code></pre>
-
-    <p>For the in-process workloads, <code>--runs</code> is documented as the number of iterations to run and
-    average, but the aggregation is not uniform across the six fields, and the difference matters when reading a
-    result:</p>
-
-    <table class="api-table">
-      <thead><tr><th>Field</th><th>Aggregation across <code>--runs</code></th></tr></thead>
-      <tbody>
-        <tr><td><code>time_to_first_token_in_second</code></td><td>Mean of all runs</td></tr>
-        <tr><td><code>last_prefill_tokens_per_second</code></td><td>Mean of all runs</td></tr>
-        <tr><td><code>last_decode_tokens_per_second</code></td><td>Mean of all runs</td></tr>
-        <tr><td><code>init_time_in_second</code></td><td><b>First run only</b></td></tr>
-        <tr><td><code>last_prefill_token_count</code></td><td><b>Final run only</b></td></tr>
-        <tr><td><code>last_decode_token_count</code></td><td><b>Final run only</b></td></tr>
-      </tbody>
-    </table>
-
-    <div class="callout warn">
-      <div class="callout-title">There is no DPM benchmark harness</div>
-      <p>The right-hand column has no command behind it yet, which is the substantive reason this page has no
-      numbers. <code>litert-lm benchmark</code> constructs an ordinary engine and session and never calls into
-      <code>runtime/dpm</code>, so running it against a build of this fork measures the same code path as the
-      control — it would <b>not</b> measure per-turn capture, log append, or catalog lookup, and pasting its
-      output into the <code>dpm</code> column would mislabel it.</p>
-      <p>Producing the right-hand column requires a DPM-aware harness that drives turns through
-      <code>dpm_main</code> (or the <code>DPMEngine</code> API) and reports the same six fields. That harness does
-      not exist in this repository. Until it does, the <code>dpm</code> objects in
-      <code>benchmarks.json</code> should stay <code>null</code>.</p>
-      <p>Two of the three <em>stock</em> columns need harness work too, for reasons unrelated to DPM:</p>
-      <ul>
-        <li><b>Multi-turn</b> cannot be collected with <code>--runs</code>. Every
-        <code>Benchmark.run()</code> call creates a fresh engine and session, sends one prompt, and deletes both,
-        so the loop measures repeated single-turn initialization rather than a conversation held in memory.
-        Measuring per-turn behaviour in a growing conversation needs a stateful harness.</li>
-        <li><b>Repeated request</b> cannot be collected through <code>dpm_main</code> at all, for the same reason
-        <a href="./index.html#scenario-repro">Scenario 01</a> does not claim a catalog hit: the catalog key
-        binds the accumulated transcript prefix and the projection manifest, so a second turn never presents the
-        first turn's canonical request. It needs a harness that can resubmit identical canonical request
-        bytes.</li>
-      </ul>
-    </div>
-
-    <h3>Collecting the footprint figures</h3>
-    <p>Only two of the four footprint rows are measurable from the shipped entry point, and only one of them by
-    sizing files. Run a known number of turns into an empty <code>--storage_root</code>, then divide by the turn
-    count for the per-turn row.</p>
-
-    <pre><code>export LITERT_LMX_DPM_CATALOG_KEY=...
-
-dpm_main \
-  --model_path=gemma-4-E4B-it.litertlm \
-  --storage_root=./dpm \
-  --log_id=bench \
-  --case_id=bench-01 \
-  --operation_id=turn-01 \
-  --input="..."
-
-# the log is one append-only file; the catalog is a directory of winners
-find ./dpm -type f -printf '%s\t%P\n' | sort -k2</code></pre>
-
-    <p>Two caveats decide what those bytes mean:</p>
-    <ul>
-      <li><b>Receipts cannot be separated from the log.</b> <code>FilesystemDPMEventLog</code> is a single
-      append-only file whose model events inline the complete turn receipt, so a file listing yields log and
-      receipt bytes as one quantity. Splitting them would take codec- or delta-level accounting, so this page
-      reports them together rather than inventing a split.</li>
-      <li><b>Capsule rows cannot be measured at all.</b> <code>dpm_main</code> passes a null checkpoint
-      repository, so no capsule or restore-evidence file is ever created. Those rows stay empty until a
-      capsule-enabled harness exists.</li>
-    </ul>
-
-    <p>Each workload in <code>assets/benchmarks.json</code> holds a <code>stock</code> and a <code>dpm</code>
-      object keyed by the <code>BenchmarkInfo</code> field names above. A field left as <code>null</code> renders
-      as <code>—</code>, so a partially completed run is still publishable. Record the environment too: it is
-      rendered above both columns, and an unrecorded environment is shown as such rather than assumed.</p>
+    <h2 id="timing">A note on timing method</h2>
+    <p>LiteRT-LM ships benchmark-control timing machinery, but that profile is not a passive stopwatch: it can
+    truncate or pad prefill input, force a decode count, and continue past an ordinary stop token — and DPM
+    rejects an engine configured with it. Enabling it would change the journey being compared. The probes instead
+    time ordinary runtime boundaries directly with a monotonic clock: session creation,
+    <code>RunPrefill</code>, <code>RunDecode</code>, direct full replay, and <code>DPMEngine::RunTurn</code>.</p>
 
     <h2 id="next">Next steps</h2>
     <div class="card-row">
@@ -346,11 +221,11 @@ find ./dpm -type f -printf '%s\t%P\n' | sort -k2</code></pre>
 
   <aside class="toc" aria-label="On this page">
     <div class="toc-title">On this page</div>
-    <a href="#metrics">What is measured</a>
-    <a href="#scenarios">Workloads</a>
-    <a href="#footprint">Durable footprint</a>
-    <a href="#limits">Committed limits</a>
-    <a href="#reproduce">Producing the numbers</a>
+    <a href="#arms">Three arms</a>
+    <a href="#journeys">The journey</a>
+    <a href="#checks">What the run asserts</a>
+    <a href="#reproduce">Running it</a>
+    <a href="#timing">Timing method</a>
     <a href="#next">Next steps</a>
   </aside>
 </div>
