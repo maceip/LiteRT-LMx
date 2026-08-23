@@ -33,9 +33,12 @@
       <a href="#">MediaPipe</a>
     </nav>
     <div class="header-actions">
-      <div class="searchbox">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <input type="search" placeholder="Search" aria-label="Search documentation">
+      <!-- Decorative only: this page has no search backend, so the control is
+           not focusable and is hidden from assistive technology rather than
+           presenting an input that silently does nothing. -->
+      <div class="searchbox" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+        <span class="searchbox-label">Search</span>
       </div>
       <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark mode">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.39 5.39 0 0 1 12 3z"/></svg>

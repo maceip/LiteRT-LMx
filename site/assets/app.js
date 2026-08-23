@@ -206,7 +206,7 @@
         pause(500),
         sys('turns 1–38 · findings recorded as typed facts\n$ dpm_main … --operation_id=turn-31 \\\n    --fact_id=host.fin-jump-01 --fact_value="beaconing 09:44"'),
         pause(700),
-        term('source_event_count                          76\nsource_prefix_sha256               sha256:6d0a…b73e\ndpm_reducer_contract_sha256        sha256:c14f…9002'),
+        term('turn-38 receipt\nsource_event_count                          75\nsource_prefix_sha256               sha256:6d0a…b73e\ndpm_reducer_contract_sha256        sha256:c14f…9002'),
         chip('typed facts folded into the fact map', 'info'),
         pause(3200),
 

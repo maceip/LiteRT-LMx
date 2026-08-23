@@ -119,9 +119,9 @@ code, pre { font-family: var(--font-mono); }
 }
 .searchbox:focus-within { background: var(--bg); border-color: var(--line); }
 .searchbox svg { width: 18px; height: 18px; fill: var(--fg-2); flex: none; }
-.searchbox input {
-  border: 0; background: none; outline: none; color: var(--fg);
-  font-family: var(--font-body); font-size: 14px; width: 100%;
+.searchbox-label {
+  color: var(--fg-3); font-family: var(--font-body); font-size: 14px;
+  user-select: none;
 }
 .theme-toggle {
   background: none; border: 0; cursor: pointer; color: var(--fg-2);
@@ -422,9 +422,16 @@ pre code { background: none; padding: 0; font-size: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  .chat { scroll-behavior: auto; }
   .msg, .chip { animation: none; }
   .scroll-hint svg { animation: none; }
   .msg .caret { animation: none; }
+  /* The status dot pulses for as long as a scenario plays, and the progress
+     and benchmark bars animate their width. Reduced motion means none of it. */
+  .stage.playing .run-label .dot { animation: none; }
+  .progress i { transition: none; }
+  .bench-bar i { transition: none; }
+  .doc-card { transition: none; }
 }
 
 /* ---------------- benchmarks page ---------------- */
