@@ -28,6 +28,7 @@
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -53,6 +54,12 @@
 ABSL_FLAG(std::string, model_path, "", "Path to an ordinary .litertlm model.");
 ABSL_FLAG(std::string, input_prompt_file, "",
           "Path containing the exact model-visible prompt bytes.");
+ABSL_FLAG(std::string, memory_workload_file, "",
+          "DPM memory-benchmark receipt containing the exact turn sequence.");
+ABSL_FLAG(std::string, output, "",
+          "Output JSON receipt for resident incremental-memory mode.");
+ABSL_FLAG(double, duration_seconds, 0.0,
+          "Target resident incremental-memory measurement window.");
 ABSL_FLAG(std::string, backend, "cpu",
           "Standard LiteRT-LM model-inference backend.");
 ABSL_FLAG(int, max_output_tokens, 32,
@@ -121,6 +128,286 @@ absl::string_view TaskStateName(TaskState state) {
   return "invalid";
 }
 
+absl::StatusOr<SessionConfig> CreateDeterministicSessionConfig(Engine* engine) {
+  if (engine == nullptr) {
+    return absl::InvalidArgumentError("Cannot configure a null Engine.");
+  }
+  SessionConfig session_config = SessionConfig::CreateDefault();
+  session_config.SetNumOutputCandidates(1);
+  session_config.SetSamplerBackend(Backend::CPU);
+  session_config.SetApplyPromptTemplateInSession(false);
+  proto::SamplerParameters& sampler = session_config.GetMutableSamplerParams();
+  // This pinned stock revision declares GREEDY but implements its equivalent
+  // deterministic argmax path as TOP_P(k=1).
+  sampler.set_type(proto::SamplerParameters::TOP_P);
+  sampler.set_backend(proto::SamplerParameters::CPU);
+  sampler.set_k(1);
+  sampler.set_p(0.0f);
+  sampler.set_temperature(1.0f);
+  sampler.set_seed(0);
+  ABSL_RETURN_IF_ERROR(
+      session_config.MaybeUpdateAndValidate(engine->GetEngineSettings()));
+  return session_config;
+}
+
+struct IncrementalTurnExecution {
+  std::string output;
+  std::vector<int> token_ids;
+  double prefill_ms = 0.0;
+  double decode_ms = 0.0;
+  double total_ms = 0.0;
+};
+
+absl::StatusOr<IncrementalTurnExecution> RunIncrementalTurn(
+    Engine::Session* session, absl::string_view prompt, int max_output_tokens) {
+  if (session == nullptr || prompt.empty()) {
+    return absl::InvalidArgumentError(
+        "Incremental memory turn requires a session and prompt.");
+  }
+  const MonotonicClock::time_point total_start = MonotonicClock::now();
+  const MonotonicClock::time_point prefill_start = MonotonicClock::now();
+  std::vector<InputData> inputs;
+  inputs.emplace_back(InputText(std::string(prompt)));
+  ABSL_RETURN_IF_ERROR(session->RunPrefill(inputs));
+  const MonotonicClock::time_point prefill_end = MonotonicClock::now();
+
+  DecodeConfig decode_config = DecodeConfig::CreateDefault();
+  decode_config.SetMaxOutputTokens(max_output_tokens);
+  const MonotonicClock::time_point decode_start = MonotonicClock::now();
+  ABSL_ASSIGN_OR_RETURN(Responses responses, session->RunDecode(decode_config));
+  const MonotonicClock::time_point decode_end = MonotonicClock::now();
+  if (responses.GetTaskState() != TaskState::kDone &&
+      responses.GetTaskState() != TaskState::kMaxNumTokensReached) {
+    return absl::InternalError(
+        absl::StrCat("LiteRT-LM incremental decode ended in state ",
+                     TaskStateName(responses.GetTaskState()), "."));
+  }
+  if (responses.GetTexts().size() != 1 || responses.GetTokenIds().size() != 1) {
+    return absl::DataLossError(
+        "LiteRT-LM incremental turn did not return one output candidate.");
+  }
+  return IncrementalTurnExecution{
+      .output = responses.GetTexts()[0],
+      .token_ids = responses.GetTokenIds()[0],
+      .prefill_ms = Milliseconds(prefill_start, prefill_end),
+      .decode_ms = Milliseconds(decode_start, decode_end),
+      .total_ms = Milliseconds(total_start, decode_end),
+  };
+}
+
+absl::Status RunMemoryWorkload(Engine* engine, Backend backend,
+                               double engine_create_ms, int max_output_tokens) {
+  const std::filesystem::path workload_path =
+      absl::GetFlag(FLAGS_memory_workload_file);
+  const std::filesystem::path output_path = absl::GetFlag(FLAGS_output);
+  const double duration_seconds = absl::GetFlag(FLAGS_duration_seconds);
+  if (workload_path.empty() || output_path.empty() || duration_seconds <= 0.0) {
+    return absl::InvalidArgumentError(
+        "Memory mode requires --memory_workload_file, --output, and a "
+        "positive --duration_seconds.");
+  }
+  ABSL_ASSIGN_OR_RETURN(const std::string encoded,
+                        ReadExactFile(workload_path));
+  nlohmann::ordered_json document =
+      nlohmann::ordered_json::parse(encoded, nullptr, false);
+  if (document.is_discarded() || !document.is_object() ||
+      !document.contains("workload") || !document["workload"].is_object()) {
+    return absl::InvalidArgumentError(
+        "Memory workload file is not a DPM benchmark receipt.");
+  }
+  const nlohmann::ordered_json& workload = document["workload"];
+  if (!workload.contains("schema") ||
+      workload["schema"] != "litert-lmx.dpm-memory-workload" ||
+      !workload.contains("format_version") || workload["format_version"] != 1 ||
+      !workload.contains("max_output_tokens") ||
+      !workload["max_output_tokens"].is_number_integer() ||
+      workload["max_output_tokens"].get<int>() != max_output_tokens ||
+      !workload.contains("scenarios") || !workload["scenarios"].is_array() ||
+      workload["scenarios"].empty() || workload["scenarios"].size() > 16) {
+    return absl::InvalidArgumentError(
+        "Memory workload schema, token limit, or scenario bound is invalid.");
+  }
+
+  ABSL_ASSIGN_OR_RETURN(SessionConfig session_config,
+                        CreateDeterministicSessionConfig(engine));
+  const bool quick_smoke = workload.contains("quick_smoke") &&
+                           workload["quick_smoke"].is_boolean() &&
+                           workload["quick_smoke"].get<bool>();
+
+  // One ordinary first turn warms the resident stock Engine. It is excluded
+  // from measurement and does not seed any measured scenario session.
+  const nlohmann::ordered_json& warmup_scenario = workload["scenarios"][0];
+  if (!warmup_scenario.is_object() || !warmup_scenario.contains("turns") ||
+      !warmup_scenario["turns"].is_array() ||
+      warmup_scenario["turns"].empty()) {
+    return absl::InvalidArgumentError(
+        "First memory scenario has no warmup turn.");
+  }
+  const nlohmann::ordered_json& warmup_turn = warmup_scenario["turns"][0];
+  if (!warmup_turn.is_object() ||
+      !warmup_turn.contains("canonical_agent_input") ||
+      !warmup_turn["canonical_agent_input"].is_string() ||
+      !warmup_turn.contains("expected_output") ||
+      !warmup_turn["expected_output"].is_string()) {
+    return absl::InvalidArgumentError("Warmup turn is malformed.");
+  }
+  std::cerr << "Resident stock incremental warmup (excluded)..." << std::endl;
+  ABSL_ASSIGN_OR_RETURN(std::unique_ptr<Engine::Session> warmup_session,
+                        engine->CreateSession(session_config));
+  ABSL_ASSIGN_OR_RETURN(
+      IncrementalTurnExecution warmup,
+      RunIncrementalTurn(
+          warmup_session.get(),
+          warmup_turn["canonical_agent_input"].get<std::string>(),
+          max_output_tokens));
+  if (warmup.output != warmup_turn["expected_output"].get<std::string>()) {
+    return absl::DataLossError(
+        "Stock warmup output differs from the DPM-calibrated output.");
+  }
+
+  nlohmann::ordered_json samples = nlohmann::ordered_json::array();
+  const MonotonicClock::time_point measurement_start = MonotonicClock::now();
+  int completed_cycles = 0;
+  uint64_t validated_turns = 0;
+  do {
+    for (const nlohmann::ordered_json& scenario : workload["scenarios"]) {
+      if (!scenario.is_object() || !scenario.contains("id") ||
+          !scenario["id"].is_string() || !scenario.contains("sweep") ||
+          !scenario["sweep"].is_string() || !scenario.contains("axis_name") ||
+          !scenario["axis_name"].is_string() || !scenario.contains("turns") ||
+          !scenario["turns"].is_array() || scenario["turns"].empty() ||
+          scenario["turns"].size() > 64) {
+        return absl::InvalidArgumentError("Memory scenario is malformed.");
+      }
+      const MonotonicClock::time_point session_start = MonotonicClock::now();
+      ABSL_ASSIGN_OR_RETURN(std::unique_ptr<Engine::Session> session,
+                            engine->CreateSession(session_config));
+      const double session_create_ms =
+          Milliseconds(session_start, MonotonicClock::now());
+      double scenario_cumulative_ms = 0.0;
+      for (const nlohmann::ordered_json& turn : scenario["turns"]) {
+        if (!turn.is_object() || !turn.contains("id") ||
+            !turn["id"].is_string() || !turn.contains("operation") ||
+            !turn["operation"].is_string() || !turn.contains("axis_value") ||
+            !turn["axis_value"].is_number_integer() ||
+            !turn.contains("prior_committed_turns") ||
+            !turn["prior_committed_turns"].is_number_unsigned() ||
+            !turn.contains("canonical_agent_input") ||
+            !turn["canonical_agent_input"].is_string() ||
+            turn["canonical_agent_input"].get<std::string>().empty() ||
+            turn["canonical_agent_input"].get<std::string>().size() >
+                1024 * 1024 ||
+            !turn.contains("expected_output") ||
+            !turn["expected_output"].is_string() ||
+            !turn.contains("dpm_exact_token_ids") ||
+            !turn["dpm_exact_token_ids"].is_array() ||
+            !turn.contains("measure_cell_id") ||
+            !(turn["measure_cell_id"].is_null() ||
+              turn["measure_cell_id"].is_string())) {
+          return absl::InvalidArgumentError(
+              "Memory workload turn is malformed.");
+        }
+        ABSL_ASSIGN_OR_RETURN(
+            IncrementalTurnExecution execution,
+            RunIncrementalTurn(session.get(),
+                               turn["canonical_agent_input"].get<std::string>(),
+                               max_output_tokens));
+        scenario_cumulative_ms += execution.total_ms;
+        ++validated_turns;
+        if (execution.output != turn["expected_output"].get<std::string>()) {
+          return absl::DataLossError(absl::StrCat(
+              "Stock incremental output diverged from DPM in scenario ",
+              scenario["id"].get<std::string>(), " turn ",
+              turn["id"].get<std::string>(), "."));
+        }
+        if (turn["measure_cell_id"].is_null()) continue;
+        nlohmann::ordered_json sample = {
+            {"cell_id", turn["measure_cell_id"]},
+            {"cycle", completed_cycles},
+            {"scenario", scenario["id"]},
+            {"sweep", scenario["sweep"]},
+            {"axis_name", scenario["axis_name"]},
+            {"axis_value", turn["axis_value"]},
+            {"operation", turn["operation"]},
+            {"prior_committed_turns", turn["prior_committed_turns"]},
+            {"current_input_text_bytes",
+             turn["canonical_agent_input"].get<std::string>().size()},
+            {"stock_incremental_turn_ms", execution.total_ms},
+            {"stock_prefill_ms", execution.prefill_ms},
+            {"stock_decode_ms", execution.decode_ms},
+            {"stock_scenario_session_create_ms", session_create_ms},
+            {"stock_scenario_cumulative_ms", scenario_cumulative_ms},
+            {"decision_output", execution.output},
+            {"stock_response_token_ids", execution.token_ids},
+            {"dpm_exact_token_ids", turn["dpm_exact_token_ids"]},
+        };
+        samples.push_back(std::move(sample));
+        std::cerr << "cycle=" << completed_cycles
+                  << " cell=" << turn["measure_cell_id"].get<std::string>()
+                  << " stock_incremental_ms=" << execution.total_ms
+                  << std::endl;
+      }
+    }
+    ++completed_cycles;
+    if (quick_smoke) break;
+  } while (
+      std::chrono::duration<double>(MonotonicClock::now() - measurement_start)
+          .count() < duration_seconds);
+
+  const double measured_seconds =
+      std::chrono::duration<double>(MonotonicClock::now() - measurement_start)
+          .count();
+  nlohmann::ordered_json receipt = {
+      {"schema", "stock-litert-lm.incremental-memory-benchmark"},
+      {"format_version", 1},
+      {"status", "passed"},
+      {"measurement",
+       {
+           {"target_duration_seconds", duration_seconds},
+           {"actual_duration_seconds", measured_seconds},
+           {"resident_engine", true},
+           {"engine_initialization_excluded", true},
+           {"engine_initialization_ms", engine_create_ms},
+           {"scenario_session_creation_excluded_from_turn_latency", true},
+           {"completed_cycles", completed_cycles},
+           {"validated_turns", validated_turns},
+       }},
+      {"profile",
+       {
+           {"configured_model_inference_backend", GetBackendString(backend)},
+           {"prompt_template_applied", false},
+           {"sampler", "cpu_top_p_k1_argmax"},
+           {"max_output_tokens", max_output_tokens},
+           {"stop_token_ids", session_config.GetStopTokenIds()},
+       }},
+      {"verification",
+       {
+           {"all_turn_output_bytes_equal_dpm_workload", true},
+           {"ordinary_stateful_incremental_session", true},
+       }},
+      {"samples", std::move(samples)},
+  };
+  std::ofstream output(output_path, std::ios::binary | std::ios::trunc);
+  if (!output.is_open()) {
+    return absl::InvalidArgumentError("Unable to open stock --output path.");
+  }
+  output << receipt.dump(2) << '\n';
+  if (!output) {
+    return absl::DataLossError("Unable to write stock memory receipt.");
+  }
+  std::cout << nlohmann::ordered_json(
+                   {
+                       {"status", "passed"},
+                       {"actual_duration_seconds", measured_seconds},
+                       {"completed_cycles", completed_cycles},
+                       {"validated_turns", validated_turns},
+                       {"receipt", output_path.string()},
+                   })
+                   .dump(2)
+            << std::endl;
+  return absl::OkStatus();
+}
+
 absl::Status MainHelper(int argc, char** argv) {
   absl::ParseCommandLine(argc, argv);
   absl::SetMinLogLevel(absl::LogSeverityAtLeast::kError);
@@ -131,8 +418,11 @@ absl::Status MainHelper(int argc, char** argv) {
   if (model_path.empty()) {
     return absl::InvalidArgumentError("--model_path is required.");
   }
-  ABSL_ASSIGN_OR_RETURN(std::string prompt,
-                        ReadExactFile(absl::GetFlag(FLAGS_input_prompt_file)));
+  std::optional<std::string> prompt;
+  if (absl::GetFlag(FLAGS_memory_workload_file).empty()) {
+    ABSL_ASSIGN_OR_RETURN(
+        prompt, ReadExactFile(absl::GetFlag(FLAGS_input_prompt_file)));
+  }
   const int max_output_tokens = absl::GetFlag(FLAGS_max_output_tokens);
   if (max_output_tokens <= 0) {
     return absl::InvalidArgumentError("--max_output_tokens must be positive.");
@@ -172,24 +462,18 @@ absl::Status MainHelper(int argc, char** argv) {
       EngineFactory::CreateDefault(std::move(engine_settings)));
   const MonotonicClock::time_point engine_end = MonotonicClock::now();
 
+  if (!absl::GetFlag(FLAGS_memory_workload_file).empty()) {
+    return RunMemoryWorkload(engine.get(), backend,
+                             Milliseconds(engine_start, engine_end),
+                             max_output_tokens);
+  }
+  if (!prompt.has_value()) {
+    return absl::InternalError("One-shot stock probe lost its prompt.");
+  }
+
   const MonotonicClock::time_point session_start = MonotonicClock::now();
-  SessionConfig session_config = SessionConfig::CreateDefault();
-  session_config.SetNumOutputCandidates(1);
-  session_config.SetSamplerBackend(Backend::CPU);
-  session_config.SetApplyPromptTemplateInSession(false);
-  proto::SamplerParameters& sampler = session_config.GetMutableSamplerParams();
-  // This stock revision declares GREEDY in the proto but does not implement
-  // it. Its TOP_P implementation has an explicit k==1 fast path that returns
-  // MaxElement directly, without sampling. Pin the remaining fields to the
-  // stock executor's own deterministic fallback values.
-  sampler.set_type(proto::SamplerParameters::TOP_P);
-  sampler.set_backend(proto::SamplerParameters::CPU);
-  sampler.set_k(1);
-  sampler.set_p(0.0f);
-  sampler.set_temperature(1.0f);
-  sampler.set_seed(0);
-  ABSL_RETURN_IF_ERROR(
-      session_config.MaybeUpdateAndValidate(engine->GetEngineSettings()));
+  ABSL_ASSIGN_OR_RETURN(SessionConfig session_config,
+                        CreateDeterministicSessionConfig(engine.get()));
   ABSL_ASSIGN_OR_RETURN(std::unique_ptr<Engine::Session> session,
                         engine->CreateSession(session_config));
   if (session == nullptr) {
@@ -199,7 +483,7 @@ absl::Status MainHelper(int argc, char** argv) {
 
   const MonotonicClock::time_point prefill_start = MonotonicClock::now();
   std::vector<InputData> inputs;
-  inputs.emplace_back(InputText(prompt));
+  inputs.emplace_back(InputText(*prompt));
   ABSL_RETURN_IF_ERROR(session->RunPrefill(inputs));
   const MonotonicClock::time_point prefill_end = MonotonicClock::now();
 
@@ -223,7 +507,7 @@ absl::Status MainHelper(int argc, char** argv) {
   output["status"] = "ok";
   output["runtime"] = "stock-litert-lm-engine-api";
   output["configured_model_inference_backend"] = GetBackendString(backend);
-  output["prompt_bytes"] = prompt.size();
+  output["prompt_bytes"] = prompt->size();
   output["decision_output"] = responses.GetTexts()[0];
   output["response_token_ids"] =
       responses.GetTokenIds().size() == 1
