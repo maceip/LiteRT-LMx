@@ -317,7 +317,8 @@ def validate_stock_receipt(
   verification = receipt.get("verification")
   require(
       isinstance(verification, dict)
-      and verification.get("all_turn_output_bytes_equal_dpm_workload") is True
+      and verification.get("all_measured_output_bytes_equal_dpm_workload")
+      is True
       and verification.get("ordinary_stateful_incremental_session") is True,
       "Stock probe failed output parity or did not use an incremental session.",
   )
@@ -731,7 +732,10 @@ def main() -> int:
         "fairness_controls": {
             "same_unchanged_model": True,
             "same_calibrated_current_turn_bytes": True,
-            "same_output_bytes_for_every_executed_turn": True,
+            "same_output_bytes_at_every_measured_checkpoint": True,
+            "unmeasured_stock_filler_output_divergences": stock_receipt[
+                "measurement"
+            ]["unmeasured_output_divergences"],
             "same_deterministic_argmax_content_tokens": True,
             "same_model_inference_backend": True,
             "same_output_token_limit": True,
