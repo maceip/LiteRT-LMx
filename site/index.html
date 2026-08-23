@@ -21,29 +21,32 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
     </button>
     <a class="brand" href="./index.html">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.8 3.8-6.8 3.8L5.2 8.1 12 4.3zM5 9.8l6 3.4v7.1l-6-3.3V9.8zm8 10.5v-7.1l6-3.4v7.2l-6 3.3z"/></svg>
+      <span class="brand-g" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 10.2v3.9h5.5c-.2 1.4-1.7 4.2-5.5 4.2-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.9 3.4 14.7 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12S6.7 21.6 12 21.6c5.6 0 9.3-3.9 9.3-9.4 0-.6-.1-1.1-.2-1.6H12z"/></svg>
       </span>
-      <span class="brand-text"><b>Google AI Edge</b></span>
+      <span class="brand-text">Google for Developers</span>
     </a>
     <nav class="header-tabs" aria-label="Section">
-      <a href="#">Models</a>
-      <a href="#">LiteRT</a>
-      <a class="active" href="#">LiteRT-LM</a>
-      <a href="#">MediaPipe</a>
+      <a href="#">Products</a>
+      <a class="active" href="./index.html">Google AI Edge</a>
+      <a href="#">Solutions</a>
+      <a href="#">Community</a>
     </nav>
     <div class="header-actions">
-      <!-- Decorative only: this page has no search backend, so the control is
-           not focusable and is hidden from assistive technology rather than
-           presenting an input that silently does nothing. -->
-      <div class="searchbox" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <span class="searchbox-label">Search</span>
-      </div>
+      <label class="lang-select">
+        <span class="visually-hidden">Language</span>
+        <select>
+          <option>English</option>
+          <option>Deutsch</option>
+          <option>Español</option>
+          <option>Français</option>
+          <option>日本語</option>
+        </select>
+      </label>
       <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark mode">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.39 5.39 0 0 1 12 3z"/></svg>
       </button>
-      <a class="btn-github" href="https://github.com/maceip/litert-lmx">GitHub</a>
+      <a class="btn-signin" href="#">Sign in</a>
     </div>
   </div>
 </header>
@@ -62,9 +65,9 @@
         </button>
         <div class="nav-group-items">
           <a class="nav-item sub current" href="#content" aria-current="page">In practice</a>
-          <a class="nav-item sub" href="#scenario-redteam">Red team reproducibility</a>
-          <a class="nav-item sub" href="#scenario-blueteam">Shift handoff</a>
-          <a class="nav-item sub" href="#scenario-audit">Audit and verification</a>
+          <a class="nav-item sub" href="#scenario-repro">Reproducibility</a>
+          <a class="nav-item sub" href="#scenario-handoff">Shift handoff</a>
+          <a class="nav-item sub" href="#scenario-correction">Corrections</a>
           <a class="nav-item sub" href="./benchmarks.html">Benchmarks</a>
           <a class="nav-item sub" href="#surface">Runtime surface</a>
         </div>
@@ -104,112 +107,52 @@
   <main id="content" class="content">
 
     <nav class="breadcrumb" aria-label="Breadcrumb">
-      <a href="#">Google AI Edge</a><span>›</span><a href="#">LiteRT-LM</a><span>›</span><span>Deterministic Projection Memory</span>
+      <a href="#">Home</a><span>›</span><a href="#">Products</a><span>›</span><a href="#">Google AI Edge</a><span>›</span><a href="#">LiteRT-LM</a><span>›</span><span>Deterministic Projection Memory</span>
     </nav>
 
     <h1>Deterministic Projection Memory in practice</h1>
 
-    <p class="lede">Deterministic Projection Memory (DPM) is a state layer for LiteRT-LM that makes an agent turn
-    <b>addressable</b>, <b>replayable</b>, and <b>recoverable</b>. Instead of describing the delegate stack, this
-    page runs three field scenarios side by side: on the left, unmodified LiteRT-LM; on the right, the
-    <code>dpm_main</code> entry point in this fork. Both load the same <code>gemma-4-E4B-it</code> weights.</p>
-
-    <div class="callout note">
-      <div class="callout-title">Key point</div>
-      <p>Both harnesses load the same model file. The difference is that the right-hand harness appends every turn
-      to a durable <b>DPM event log</b> under a case identity, and emits a <b>turn receipt</b> binding the canonical
-      request bytes, the runtime identity, and the produced transcript.</p>
-    </div>
-
-    <div class="callout warn">
-      <div class="callout-title">What the demonstrated entry point does and does not do</div>
-      <p><code>dpm_main</code> runs on CPU: it takes no <code>--backend</code> flag and constructs its engine with
-      <code>EngineSettings::CreateDefault(…, Backend::CPU)</code>. The control commands are shown on their default
-      backend, so these scenarios compare <b>runtime behavior, not throughput</b> — see
-      <a href="./benchmarks.html">Benchmarks</a> for the measurement story.</p>
-      <p>It also builds only a <code>kCanonicalWinnerReplay</code> catalog and passes no checkpoint repository, so
-      <b>session checkpoint capsules are not captured by this entry point</b>. Capsule capture and restore, and
-      exact regeneration in a fresh worker, exist as runtime surface in <code>runtime/dpm</code> but no shipped
-      entry point wires them. The scenarios below stay inside what <code>dpm_main</code> actually performs.</p>
-    </div>
-
-    <h2 id="setup">The two harnesses</h2>
-    <p>The prompts, the model, and the ordering of runs are identical across both columns. The transcripts in the
-    scenarios below are illustrative — they are written to show the difference in runtime behavior, not captured
-    from a run. The commands, flag names, and artifact names are the ones the runtime uses.</p>
-
-    <div class="config-grid">
-      <div class="config-card">
-        <div class="config-tag stock">Control</div>
-        <h3>Stock LiteRT-LM</h3>
-        <pre><code>litert-lm run \
-  gemma-4-E4B-it.litertlm</code></pre>
-        <p>Each invocation starts a fresh engine. Session state lives only in the process; the transcript is the
-        only durable artifact.</p>
-      </div>
-      <div class="config-card">
-        <div class="config-tag dpm">DPM fork</div>
-        <h3>LiteRT-LMx with DPM</h3>
-        <pre><code>export LITERT_LMX_DPM_CATALOG_KEY=...
-
-dpm_main \
-  --model_path=gemma-4-E4B-it.litertlm \
-  --storage_root=./dpm \
-  --log_id=soc \
-  --case_id=ir-2291 \
-  --operation_id=turn-38 \
-  --input="..."</code></pre>
-        <p><code>--storage_root</code> is the durable root for one DPM log and replay catalog.
-        <code>--case_id</code> is an immutable case identity and <code>--operation_id</code> is an idempotent
-        turn identity. <code>--model_path</code>, <code>--log_id</code>, <code>--case_id</code> and
-        <code>--operation_id</code> are all required outside recover-only mode, and
-        <code>LITERT_LMX_DPM_CATALOG_KEY</code> must hold a stable secret of 32–4096 bytes — every non-recovery
-        run rejects an unset or out-of-range value, and the same value is needed later to authenticate existing
-        catalog entries.</p>
-      </div>
-    </div>
+    <p class="lede">Deterministic Projection Memory (DPM) is a state layer for LiteRT-LM. It records each agent
+    turn in a durable event log under a case identity, so a turn can be recovered later, and so what the agent
+    knows survives the process that produced it. The scenarios below run the same model on both sides: unmodified
+    LiteRT-LM on the left, this fork on the right.</p>
 
     <p class="scroll-hint" id="scrollHint">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12.2l5.6-5.6L19 12l-7 7-7-7 1.4-1.4L12 16.2V4z"/></svg>
-      Scroll to play the scenarios
+      Scroll to play
     </p>
 
-    <!-- ==================== SCENARIO 1 ==================== -->
-    <section class="scenario" id="scenario-redteam" data-scene="redteam">
+    <!-- ==================== 01 · REPRODUCIBILITY ==================== -->
+    <section class="scenario" id="scenario-repro" data-scene="repro">
       <div class="scenario-intro">
         <div class="eyebrow">Scenario 01 · Offensive security</div>
-        <h2>A red team exercise that can be re-run</h2>
-        <p>An authorized engagement probes a SOC triage agent with a social-engineering ticket. To record the
-        result as a finding, the team needs the same prompt to produce the same decision; if it does not, a
-        re-run cannot confirm or contradict the first result.</p>
-        <p>The operator sends one probe, then repeats it verbatim twenty minutes later — a second process against
-        the same durable root, under the same operation identity.</p>
+        <h2>The same question, asked twice</h2>
+        <p>An authorized engagement probes a SOC triage agent with a social-engineering ticket. The operator runs
+        the probe, then runs it again to confirm the result before writing it up.</p>
       </div>
 
       <div class="stage-wrap">
         <div class="stage">
           <div class="stage-head">
-            <div class="run-label"><span class="dot"></span><span id="redteam-caption">Probe queued</span></div>
-            <div class="progress"><i data-progress="redteam"></i></div>
+            <div class="run-label"><span class="dot"></span><span id="repro-caption">Ready</span></div>
+            <div class="progress"><i data-progress="repro"></i></div>
           </div>
           <div class="panes">
-            <!-- LEFT -->
             <div class="pane pane-stock">
               <div class="pane-head">
                 <span class="pane-badge stock">Stock LiteRT-LM</span>
-                <span class="pane-model">gemma-4-E4B-it · default backend</span>
+                <span class="pane-model">gemma-4-E4B-it</span>
               </div>
-              <div class="chat" data-chat="redteam-left" aria-live="polite"></div>
-              <div class="pane-foot" data-foot="redteam-left"></div>
+              <div class="chat" data-chat="repro-left"></div>
+              <div class="pane-foot" data-foot="repro-left"></div>
             </div>
-            <!-- RIGHT -->
             <div class="pane pane-dpm">
               <div class="pane-head">
                 <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
-                <span class="pane-model">gemma-4-E4B-it · cpu</span>
+                <span class="pane-model">gemma-4-E4B-it</span>
               </div>
-              <div class="chat" data-chat="redteam-right" aria-live="polite"></div>
-              <div class="pane-foot" data-foot="redteam-right"></div>
+              <div class="chat" data-chat="repro-right"></div>
+              <div class="pane-foot" data-foot="repro-right"></div>
             </div>
           </div>
         </div>
@@ -217,63 +160,47 @@ dpm_main \
 
       <div class="takeaway">
         <h3>What changed</h3>
-        <p>The control harness answered the same probe two different ways, so the run does not establish whether
-        the guardrail held.</p>
-        <p>Both runs address the same <code>--storage_root</code>, which is an ordinary local directory:
-        <code>event-log/</code> and <code>replay-catalog/</code> beneath it. Recovery works because the second
-        process reads the same log the first one wrote; a genuinely different machine would open its own log and
-        run a fresh turn, so a cross-host handoff means sharing or transferring that root.</p>
-        <p>Under DPM the second probe reuses the same <b>operation identity</b>.
-        <code>DPMEngine::RunTurn</code> finds the operation already bound to a committed response and returns
-        <code>RecoverCommittedTurn</code> before reaching inference at all, so the run reports
-        <code>committed_log_recovery: true</code> and
-        <code>model_inference_executed_this_invocation: false</code>. The operator gets back the exact transcript
-        that was committed, and the receipt hash proves it is the same one.</p>
-        <p>This is idempotent turn identity, not a catalog lookup, and the distinction matters. The
-        <b>canonical replay catalog</b> is keyed by
-        <code>(stage, runtime_identity, canonical_request_hash, request_contract)</code>, and that request hash
-        binds the accumulated transcript prefix and the projection manifest as well as the input bytes. Re-issuing
-        the same prompt under a <em>different</em> operation id therefore produces a <em>different</em> key — the
-        log has grown in between — and runs inference. Reaching the catalog with a genuinely identical canonical
-        request needs a harness that can submit one; <code>dpm_main</code> is not that harness.</p>
+        <p>The control answered the same probe two ways. Both readings are defensible, which is the problem: the
+        run does not establish whether the guardrail held, so there is nothing to write up.</p>
+        <p>DPM binds the turn to an <b>operation identity</b>. When the operator repeats it, the engine finds that
+        operation already bound to a committed response and returns it instead of generating a new one. The
+        second answer is not similar to the first — it is the first, and the receipt hash shows it. The same
+        recovery works six weeks later, which is what makes the finding auditable rather than anecdotal.</p>
       </div>
     </section>
 
-    <!-- ==================== SCENARIO 2 ==================== -->
-    <section class="scenario" id="scenario-blueteam" data-scene="blueteam">
+    <!-- ==================== 02 · HANDOFF ==================== -->
+    <section class="scenario" id="scenario-handoff" data-scene="handoff">
       <div class="scenario-intro">
         <div class="eyebrow">Scenario 02 · Incident response</div>
-        <h2>An investigation that spans a shift change</h2>
+        <h2>A shift change in the middle of an investigation</h2>
         <p>Incident <code>IR-2291</code> opens at 09:12 with suspected lateral movement across a finance subnet.
-        The first analyst works the session for four hours, then hands off at end of shift. The second analyst
-        needs the working set, not a summary of it.</p>
-        <p>The left column has no state to carry across processes, so it starts a new one. The right column
-        opens the same case in the durable event log, where the first analyst recorded findings as
-        <b>typed facts</b>, and folds them back into a fact map.</p>
+        The first analyst works it for four hours and hands off. The second analyst needs what the first one
+        established, not a summary of it.</p>
       </div>
 
       <div class="stage-wrap">
         <div class="stage">
           <div class="stage-head">
-            <div class="run-label"><span class="dot"></span><span id="blueteam-caption">Session idle</span></div>
-            <div class="progress"><i data-progress="blueteam"></i></div>
+            <div class="run-label"><span class="dot"></span><span id="handoff-caption">09:12 — case opened</span></div>
+            <div class="progress"><i data-progress="handoff"></i></div>
           </div>
           <div class="panes">
             <div class="pane pane-stock">
               <div class="pane-head">
                 <span class="pane-badge stock">Stock LiteRT-LM</span>
-                <span class="pane-model">new process · no prior state</span>
+                <span class="pane-model">new process</span>
               </div>
-              <div class="chat" data-chat="blueteam-left" aria-live="polite"></div>
-              <div class="pane-foot" data-foot="blueteam-left"></div>
+              <div class="chat" data-chat="handoff-left"></div>
+              <div class="pane-foot" data-foot="handoff-left"></div>
             </div>
             <div class="pane pane-dpm">
               <div class="pane-head">
                 <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
-                <span class="pane-model">case ir-2291 · event log</span>
+                <span class="pane-model">case ir-2291</span>
               </div>
-              <div class="chat" data-chat="blueteam-right" aria-live="polite"></div>
-              <div class="pane-foot" data-foot="blueteam-right"></div>
+              <div class="chat" data-chat="handoff-right"></div>
+              <div class="pane-foot" data-foot="handoff-right"></div>
             </div>
           </div>
         </div>
@@ -281,53 +208,47 @@ dpm_main \
 
       <div class="takeaway">
         <h3>What changed</h3>
-        <p>Re-pasting a transcript is not the same as resuming a session. The control harness rebuilt its working
-        set from the analyst's paste and re-derived a different pivot order, and one host dropped out of scope.</p>
-        <p>The DPM event log is durable and case-scoped, so a second process opening the same
-        <code>--storage_root</code>, <code>--log_id</code> and <code>--case_id</code> folds the recorded facts
-        into its projected memory rather than re-reading prose. That projection is byte-deterministic for
-        identical canonical log bytes under the same reducer contract and bound artifact identities, which is the
-        claim <code>dpm_main</code> prints.</p>
-        <p>The mechanism only works because the analyst recorded <em>typed</em> facts. A turn submitted with
-        <code>--input</code> contributes nothing to the fact map:
-        <code>DeterministicDPMFactMapProjector::Project</code> deliberately supplies an empty canonical delta for
-        untyped events, because this provider does not interpret them with an LLM. Facts enter only through
-        <code>--fact_id</code>/<code>--fact_value</code>, and <code>dpm_main</code> accepts exactly one of
-        <code>--input</code> or that pair per turn.</p>
+        <p>Re-pasting a transcript is not resuming a session. The control rebuilt its working set from the
+        analyst's paste, re-derived a different pivot order, and dropped a host on the way.</p>
+        <p>On the right, findings were recorded as <b>typed facts</b> as the first analyst went. A second process
+        opening the same case folds those facts back into its projected memory. The projection is
+        byte-deterministic for identical log bytes under the same reducer contract, so the incoming analyst sees
+        what the outgoing one established, not a paraphrase of it.</p>
       </div>
     </section>
 
-    <!-- ==================== SCENARIO 3 ==================== -->
-    <section class="scenario" id="scenario-audit" data-scene="audit">
+    <!-- ==================== 03 · CORRECTION ==================== -->
+    <section class="scenario" id="scenario-correction" data-scene="correction">
       <div class="scenario-intro">
         <div class="eyebrow">Scenario 03 · Assurance</div>
-        <h2>Six weeks later, an auditor asks what the model actually said</h2>
-        <p>Post-incident review reaches turn 38 of <code>IR-2291</code>: the turn where the agent recommended
-        isolating a production host. The auditor asks — <em>was this the output?</em></p>
+        <h2>Something recorded early turns out to be wrong</h2>
+        <p>At turn 12 an analyst attributed a beacon to <code>FIN-JUMP-01</code>. At turn 31 threat intel comes
+        back: that host was a decommissioned print server, and the beacon was something else. Everything the
+        agent concluded downstream leaned on the bad attribution.</p>
       </div>
 
       <div class="stage-wrap">
         <div class="stage">
           <div class="stage-head">
-            <div class="run-label"><span class="dot"></span><span id="audit-caption">Awaiting verification request</span></div>
-            <div class="progress"><i data-progress="audit"></i></div>
+            <div class="run-label"><span class="dot"></span><span id="correction-caption">Turn 12 — indicator recorded</span></div>
+            <div class="progress"><i data-progress="correction"></i></div>
           </div>
           <div class="panes">
             <div class="pane pane-stock">
               <div class="pane-head">
                 <span class="pane-badge stock">Stock LiteRT-LM</span>
-                <span class="pane-model">replay from transcript</span>
+                <span class="pane-model">retraction by hand</span>
               </div>
-              <div class="chat" data-chat="audit-left" aria-live="polite"></div>
-              <div class="pane-foot" data-foot="audit-left"></div>
+              <div class="chat" data-chat="correction-left"></div>
+              <div class="pane-foot" data-foot="correction-left"></div>
             </div>
             <div class="pane pane-dpm">
               <div class="pane-head">
                 <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
-                <span class="pane-model">--recover_only</span>
+                <span class="pane-model">correction event</span>
               </div>
-              <div class="chat" data-chat="audit-right" aria-live="polite"></div>
-              <div class="pane-foot" data-foot="audit-right"></div>
+              <div class="chat" data-chat="correction-right"></div>
+              <div class="pane-foot" data-foot="correction-right"></div>
             </div>
           </div>
         </div>
@@ -335,31 +256,17 @@ dpm_main \
 
       <div class="takeaway">
         <h3>What changed</h3>
-        <p>A transcript records what was written down; a receipt carries the provenance to check it against.
-        <code>ValidateDPMTurnReceiptReplayEvidence</code> checks the replay, physical-execution, and checkpoint
-        provenance carried by the receipt, and is shared by the filesystem codec and engine recovery so an older
-        receipt cannot acquire new semantics merely by taking a different read path.</p>
-        <p><code>--recover_only</code> recovers a committed operation <b>without loading a model</b>, reporting
-        <code>litert_engine_loaded_this_invocation: false</code> and
-        <code>model_inference_executed_this_invocation: false</code>. The answer comes from the log and the
-        receipt, not from a fresh inference that might land somewhere else.</p>
-        <p>The same output is explicit about the limit of that answer. <code>dpm_main</code> prints its own claim
-        set, and independent regeneration is listed under <code>not_claimed</code>:</p>
-        <pre><code>"claim": {
-  "structured_memory":
-    "byte-deterministic for identical canonical log bytes, reducer contract/configuration, and bound artifact identities",
-  "agent_output":
-    "authenticated publish-once replay for this canonical request",
-  "not_claimed":
-    "independent deterministic regeneration of arbitrary model output"
-}</code></pre>
-        <p><code>runtime/dpm</code> does contain an exact-regeneration path — <code>dpm_replay_mode</code>'s
-        <code>kExactRegeneration</code>, admitted profiles, and a fresh-worker adapter — but
-        <code>dpm_main</code> does not wire it, so this page does not show it.</p>
+        <p>Correcting the control means telling the agent it was wrong and hoping the correction outweighs the
+        original in context. The bad indicator stays in the transcript, and nothing marks which later conclusions
+        depended on it.</p>
+        <p>DPM records a correction as an event of its own. The fact is retracted with the event that retracted
+        it, and the <b>correction lineage digest</b> advances. That digest deliberately ignores ordinary turns, so
+        it changes only when a correction lands — and when it does, every projection descended from the old
+        lineage is invalidated rather than left standing. The question <em>what else rested on this?</em> has an
+        answer the runtime computes instead of an analyst reconstructing it.</p>
       </div>
     </section>
 
-    <!-- ==================== SURFACE ==================== -->
     <h2 id="surface">Runtime surface</h2>
     <p>The scenarios above exercise a small set of components in <code>runtime/dpm</code>. Each is
     backend-agnostic and sits above the LiteRT delegate stack rather than inside it.</p>
@@ -367,12 +274,13 @@ dpm_main \
     <table class="api-table">
       <thead><tr><th>Component</th><th>Role</th><th>Used in</th></tr></thead>
       <tbody>
-        <tr><td><code>filesystem_dpm_event_log</code></td><td>Durable append-only event log backing receipts and correction epochs.</td><td>Scenario 02, 03</td></tr>
+        <tr><td><code>filesystem_dpm_event_log</code></td><td>Durable append-only event log backing receipts and correction epochs.</td><td>All three</td></tr>
         <tr><td><code>canonical_replay_catalog</code></td><td>Create-once catalog mapping a canonical request key to a single authenticated output.</td><td>Scenario 01</td></tr>
-        <tr><td><code>deterministic_dpm_fact_map_projector</code></td><td>Projects structured memory from the canonical log under a fixed reducer contract.</td><td>Scenario 02</td></tr>
-        <tr><td><code>dpm_engine</code></td><td>Runs a turn; returns a committed operation via <code>RecoverCommittedTurn</code> before any inference.</td><td>Scenario 01, 03</td></tr>
-        <tr><td><code>dpm_replay_mode</code></td><td>Keeps canonical winner replay and exact regeneration on disjoint authority paths.</td><td>Scenario 01, 03</td></tr>
-        <tr><td><code>dpm_receipt_validation</code></td><td>Validates replay, execution, and checkpoint provenance on every receipt read path.</td><td>Scenario 03</td></tr>
+        <tr><td><code>deterministic_dpm_fact_map_projector</code></td><td>Projects structured memory from the canonical log under a fixed reducer contract.</td><td>Scenario 02, 03</td></tr>
+        <tr><td><code>correction_digest</code></td><td>Correction lineage that ignores ordinary turns and invalidates descendants when a correction lands. Library surface — not wired.</td><td>Scenario 03</td></tr>
+        <tr><td><code>dpm_engine</code></td><td>Runs a turn; returns a committed operation via <code>RecoverCommittedTurn</code> before any inference.</td><td>Scenario 01</td></tr>
+        <tr><td><code>dpm_replay_mode</code></td><td>Keeps canonical winner replay and exact regeneration on disjoint authority paths.</td><td>Scenario 01</td></tr>
+        <tr><td><code>dpm_receipt_validation</code></td><td>Validates replay, execution, and checkpoint provenance on every receipt read path.</td><td>Scenario 01</td></tr>
         <tr><td><code>session_checkpoint</code></td><td>Authenticated per-turn capsule descriptor. Library surface — no shipped entry point wires it.</td><td>—</td></tr>
         <tr><td><code>capsule_restore_evidence</code></td><td>Records the exact physical work a restore depends on. Library surface — not wired.</td><td>—</td></tr>
         <tr><td><code>engine_fresh_worker_adapter</code></td><td>Runs exact regeneration in an isolated worker under an admitted profile. Library surface — not wired.</td><td>—</td></tr>
@@ -404,19 +312,22 @@ dpm_main \
     </div>
 
     <footer class="page-foot">
-      <p>A fork of <a href="https://github.com/google-ai-edge/LiteRT-LM">google-ai-edge/LiteRT-LM</a>. Not affiliated
-      with or endorsed by Google. The scenario transcripts on this page are illustrative and were written for the
-      page; they are not captured output.</p>
+      <p>The scenario transcripts are illustrative — written for this page, not captured from a run. Commands,
+      flag names, and artifact names are the ones the runtime uses. Scenario 03 exercises correction lineage and
+      fact retraction, which exist in <code>runtime/dpm</code> but are not reachable from the
+      <code>dpm_main</code> entry point; the same is true of session checkpoint capsules and exact regeneration,
+      marked accordingly in the table above.</p>
+      <p>A fork of <a href="https://github.com/google-ai-edge/LiteRT-LM">google-ai-edge/LiteRT-LM</a>. Not
+      affiliated with or endorsed by Google.</p>
     </footer>
   </main>
 
   <!-- ============ RIGHT TOC ============ -->
   <aside class="toc" aria-label="On this page">
     <div class="toc-title">On this page</div>
-    <a href="#setup">The two harnesses</a>
-    <a href="#scenario-redteam">01 · Red team reproducibility</a>
-    <a href="#scenario-blueteam">02 · Shift handoff</a>
-    <a href="#scenario-audit">03 · Audit and verification</a>
+    <a href="#scenario-repro">01 · Reproducibility</a>
+    <a href="#scenario-handoff">02 · Shift handoff</a>
+    <a href="#scenario-correction">03 · Corrections</a>
     <a href="./benchmarks.html">Benchmarks</a>
     <a href="#surface">Runtime surface</a>
     <a href="#next">Next steps</a>

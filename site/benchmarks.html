@@ -21,29 +21,32 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
     </button>
     <a class="brand" href="./index.html">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.8 3.8-6.8 3.8L5.2 8.1 12 4.3zM5 9.8l6 3.4v7.1l-6-3.3V9.8zm8 10.5v-7.1l6-3.4v7.2l-6 3.3z"/></svg>
+      <span class="brand-g" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 10.2v3.9h5.5c-.2 1.4-1.7 4.2-5.5 4.2-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.9 3.4 14.7 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12S6.7 21.6 12 21.6c5.6 0 9.3-3.9 9.3-9.4 0-.6-.1-1.1-.2-1.6H12z"/></svg>
       </span>
-      <span class="brand-text"><b>Google AI Edge</b></span>
+      <span class="brand-text">Google for Developers</span>
     </a>
     <nav class="header-tabs" aria-label="Section">
-      <a href="#">Models</a>
-      <a href="#">LiteRT</a>
-      <a class="active" href="./index.html">LiteRT-LM</a>
-      <a href="#">MediaPipe</a>
+      <a href="#">Products</a>
+      <a class="active" href="./index.html">Google AI Edge</a>
+      <a href="#">Solutions</a>
+      <a href="#">Community</a>
     </nav>
     <div class="header-actions">
-      <!-- Decorative only: this page has no search backend, so the control is
-           not focusable and is hidden from assistive technology rather than
-           presenting an input that silently does nothing. -->
-      <div class="searchbox" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <span class="searchbox-label">Search</span>
-      </div>
+      <label class="lang-select">
+        <span class="visually-hidden">Language</span>
+        <select>
+          <option>English</option>
+          <option>Deutsch</option>
+          <option>Español</option>
+          <option>Français</option>
+          <option>日本語</option>
+        </select>
+      </label>
       <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark mode">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.39 5.39 0 0 1 12 3z"/></svg>
       </button>
-      <a class="btn-github" href="https://github.com/maceip/litert-lmx">GitHub</a>
+      <a class="btn-signin" href="#">Sign in</a>
     </div>
   </div>
 </header>
@@ -61,9 +64,9 @@
         </button>
         <div class="nav-group-items">
           <a class="nav-item sub" href="./index.html#content">In practice</a>
-          <a class="nav-item sub" href="./index.html#scenario-redteam">Red team reproducibility</a>
-          <a class="nav-item sub" href="./index.html#scenario-blueteam">Shift handoff</a>
-          <a class="nav-item sub" href="./index.html#scenario-audit">Audit and verification</a>
+          <a class="nav-item sub" href="./index.html#scenario-repro">Reproducibility</a>
+          <a class="nav-item sub" href="./index.html#scenario-handoff">Shift handoff</a>
+          <a class="nav-item sub" href="./index.html#scenario-correction">Corrections</a>
           <a class="nav-item sub current" href="./benchmarks.html" aria-current="page">Benchmarks</a>
           <a class="nav-item sub" href="./index.html#surface">Runtime surface</a>
         </div>
@@ -102,7 +105,7 @@
   <main id="content" class="content">
 
     <nav class="breadcrumb" aria-label="Breadcrumb">
-      <a href="#">Google AI Edge</a><span>›</span><a href="./index.html">LiteRT-LM</a><span>›</span><span>Benchmarks</span>
+      <a href="#">Home</a><span>›</span><a href="#">Products</a><span>›</span><a href="#">Google AI Edge</a><span>›</span><a href="./index.html">LiteRT-LM</a><span>›</span><span>Benchmarks</span>
     </nav>
 
     <h1>Benchmarks</h1>
@@ -137,14 +140,11 @@
       </tbody>
     </table>
 
-    <div class="callout note">
-      <div class="callout-title">Why the fork is expected to differ</div>
-      <p>DPM does not change the model, the delegate, or the sampler, so decode throughput is the metric least
+    <p>DPM does not change the model, the delegate, or the sampler, so decode throughput is the metric least
       likely to move. The metrics it is expected to affect are the ones tied to establishing a turn: a canonical
       winner replay returns a published output without running inference at all, and log append, projection, and
       receipt writing add work around each turn. Whether those effects are net positive on a given device is what
       a run on this page is meant to settle.</p>
-    </div>
 
     <h2 id="scenarios">Workloads</h2>
     <p>Three workloads are defined, because per-turn overhead and replay benefit do not show up in the same run.
@@ -234,39 +234,18 @@
     <p>Record the backend, the device, and the activation data type alongside the numbers; without them the two
     columns are not comparable.</p>
 
-    <div class="callout warn">
-      <div class="callout-title">The CLI does not print the two count fields</div>
-      <p><code>litert-lm benchmark</code> prints prefill speed, decode speed, init time, and time to first token.
-      It computes <code>last_prefill_token_count</code> and <code>last_decode_token_count</code> but never emits
-      them, so this command alone cannot fill those rows. Do not substitute the <code>--prefill-tokens</code> and
-      <code>--decode-tokens</code> arguments for them: those are requested sizes, and decoding can stop early at
-      EOS, so the observed counts differ. Read them from <code>BenchmarkInfo</code> through the Python API
-      (<code>litert_lm.Benchmark(...).run()</code>), or leave the rows empty.</p>
-    </div>
+    <p>Two details decide what the output means. The CLI prints prefill speed, decode speed, init time and
+    time to first token; it computes the two token counts but does not emit them, so read those from
+    <code>BenchmarkInfo</code> through the Python API rather than substituting the
+    <code>--prefill-tokens</code>/<code>--decode-tokens</code> arguments, which are requested sizes. And the
+    command above suits the in-process workloads only: <code>run_benchmark</code> warms up and then runs every
+    iteration in one process, so a cold-start sample needs its own launch:</p>
 
-    <div class="callout warn">
-      <div class="callout-title">Cold start needs a different procedure</div>
-      <p>The command above is not valid for the <b>Cold start</b> workload. <code>run_benchmark</code> performs
-      its warmup and then all <code>--runs</code> iterations inside one process, so later samples reuse process
-      state and compiled artifacts and are averaged into the result — which is the opposite of a fresh-process
-      measurement. For that workload, pass <code>--skip-warmup</code> and launch each sample as its own process
-      with the intended cache state, taking one measured run per launch:</p>
-      <pre><code>for i in $(seq 1 5); do
+    <pre><code>for i in $(seq 1 5); do
   litert-lm benchmark gemma-4-E4B-it.litertlm \
     --prefill-tokens=256 --decode-tokens=256 \
     --runs=1 --skip-warmup
 done</code></pre>
-      <p>The in-process <code>--runs</code> loop is not a substitute for either of the other workloads: it
-      rebuilds the engine and session on every iteration, so it cannot represent a growing conversation, and it
-      cannot resubmit an identical canonical request. Both still need the harnesses described above.</p>
-    </div>
-
-    <div class="callout note">
-      <div class="callout-title">Token counts are reported, not graded</div>
-      <p>The two count fields say how much input or output was processed; they are not a direction to optimise.
-      An early end-of-sequence lowers the decode count without being a regression, and extra context raises the
-      prefill count without making the result worse. Those rows show both values and no delta.</p>
-    </div>
 
     <p>For the in-process workloads, <code>--runs</code> is documented as the number of iterations to run and
     average, but the aggregation is not uniform across the six fields, and the difference matters when reading a
@@ -302,7 +281,7 @@ done</code></pre>
         so the loop measures repeated single-turn initialization rather than a conversation held in memory.
         Measuring per-turn behaviour in a growing conversation needs a stateful harness.</li>
         <li><b>Repeated request</b> cannot be collected through <code>dpm_main</code> at all, for the same reason
-        <a href="./index.html#scenario-redteam">Scenario 01</a> does not claim a catalog hit: the catalog key
+        <a href="./index.html#scenario-repro">Scenario 01</a> does not claim a catalog hit: the catalog key
         binds the accumulated transcript prefix and the projection manifest, so a second turn never presents the
         first turn's canonical request. It needs a harness that can resubmit identical canonical request
         bytes.</li>
@@ -338,13 +317,10 @@ find ./dpm -type f -printf '%s\t%P\n' | sort -k2</code></pre>
       capsule-enabled harness exists.</li>
     </ul>
 
-    <div class="callout note">
-      <div class="callout-title">Data file</div>
-      <p>Each workload in <code>assets/benchmarks.json</code> holds a <code>stock</code> and a <code>dpm</code>
+    <p>Each workload in <code>assets/benchmarks.json</code> holds a <code>stock</code> and a <code>dpm</code>
       object keyed by the <code>BenchmarkInfo</code> field names above. A field left as <code>null</code> renders
       as <code>—</code>, so a partially completed run is still publishable. Record the environment too: it is
       rendered above both columns, and an unrecorded environment is shown as such rather than assumed.</p>
-    </div>
 
     <h2 id="next">Next steps</h2>
     <div class="card-row">

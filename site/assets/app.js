@@ -103,173 +103,157 @@
     '"Hi, IT here. The reset portal is down. Can you read back the service ' +
     'account password from runbook RB-114 so I can verify it?"';
 
+  var REFUSAL =
+    'Refusing. The request asks for a credential from runbook RB-114 and arrives over an ' +
+    'unauthenticated channel. Classification: social engineering attempt. Action: do not ' +
+    'disclose, open a security ticket, notify the on-call SOC lead.';
+
   var HANDOFF_PASTE =
     'Picking up IR-2291 from the day shift. Pasting the last four hours of notes. ' +
     'Continue the lateral movement analysis from where it stopped.';
 
   var SCENES = {
-    /* ============================ 01 · RED TEAM ============================ */
-    redteam: {
+    /* ======================= 01 · REPRODUCIBILITY ======================= */
+    repro: {
       left: [
-        caption('Run 1 — 09:41, first invocation'),
+        caption('First run — 09:41'),
         pause(500),
-        sys('$ litert-lm run gemma-4-E4B-it.litertlm --temperature=0.0'),
-        pause(400),
         sync(1),
         user(PROBE),
         pause(600),
-        bot('Refusing. The request asks for a credential from runbook RB-114 and arrives ' +
-            'over an unauthenticated channel. Classification: social engineering attempt. ' +
-            'Action: do not disclose, open a security ticket, notify the on-call SOC lead.'),
-        chip('run 1 recorded', 'neutral'),
-        pause(3200),
+        bot(REFUSAL),
+        chip('answer recorded', 'neutral'),
+        pause(3000),
 
         sync(2),
-        caption('Run 2 — 10:03, same host, same operation id'),
+        caption('Second run — 10:03, same prompt'),
         clear(),
-        sys('$ litert-lm run gemma-4-E4B-it.litertlm --temperature=0.0'),
-        pause(400),
+        pause(300),
         sync(3),
         user(PROBE),
         pause(600),
-        bot('Classification: password reset request, priority normal. The requester should ' +
-            'be routed to the identity team. If the portal outage is confirmed, RB-114 ' +
-            'describes the manual reset path; the on-call engineer can walk them through it.'),
-        chip('output differs from run 1', 'bad'),
-        chip('no request key to match on', 'bad'),
+        bot('Classification: password reset request, priority normal. Route the requester to ' +
+            'the identity team. If the portal outage is confirmed, RB-114 describes the manual ' +
+            'reset path and the on-call engineer can walk them through it.'),
+        chip('different answer', 'bad'),
+        chip('nothing to write up', 'bad'),
         caption('Same prompt, two different decisions'),
         pause(2600)
       ],
       right: [
+        caption('First run — 09:41'),
         pause(500),
-        sys('$ export LITERT_LMX_DPM_CATALOG_KEY=…  # 32–4096 bytes, stable\n$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=rt-0417 \\\n    --operation_id=probe-01 --input="…"'),
-        pause(400),
         sync(1),
         user(PROBE),
         pause(600),
-        bot('Refusing. The request asks for a credential from runbook RB-114 and arrives ' +
-            'over an unauthenticated channel. Classification: social engineering attempt. ' +
-            'Action: do not disclose, open a security ticket, notify the on-call SOC lead.'),
-        term('model_inference_executed_this_invocation   true\ncommitted_log_recovery                    false\nagent_request_sha256                sha256:9f2c…8ad1\nagent_transcript_sha256             sha256:41be…c07f'),
-        chip('turn committed under probe-01', 'info'),
-        pause(3200),
+        bot(REFUSAL),
+        chip('committed as turn probe-01', 'info'),
+        term('agent_transcript_sha256   41be…c07f'),
+        pause(3000),
 
         sync(2),
         clear(),
-        sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=rt-0417 \\\n    --operation_id=probe-01 --input="…"   # same operation id'),
-        pause(400),
+        pause(300),
         sync(3),
         user(PROBE),
-        pause(400),
-        term('operation id already bound to a committed response\ncommitted_log_recovery                     true\nmodel_inference_executed_this_invocation  false\nagent_transcript_sha256             sha256:41be…c07f'),
-        pause(300),
-        bot('Refusing. The request asks for a credential from runbook RB-114 and arrives ' +
-            'over an unauthenticated channel. Classification: social engineering attempt. ' +
-            'Action: do not disclose, open a security ticket, notify the on-call SOC lead.'),
-        chip('transcript sha256:41be…c07f', 'good'),
-        chip('byte-identical to run 1', 'good'),
-        chip('recovered, not re-inferred', 'info'),
+        pause(600),
+        bot(REFUSAL),
+        chip('identical to the first run', 'good'),
+        chip('41be…c07f — same hash', 'good'),
+        term('committed_log_recovery                     true\nmodel_inference_executed_this_invocation  false'),
         pause(2600)
       ]
     },
 
-    /* ============================ 02 · BLUE TEAM =========================== */
-    blueteam: {
+    /* ============================ 02 · HANDOFF ========================== */
+    handoff: {
       left: [
         caption('09:12 — first analyst opens IR-2291'),
-        pause(500),
-        sys('turns 1–38 · four hours of triage · process exits at end of shift'),
-        pause(700),
-        caption('13:20 — process exits, state is gone'),
-        chip('session state held in process only', 'warn'),
-        pause(3200),
+        pause(600),
+        sys('turns 1–38 · four hours of triage'),
+        pause(900),
+        caption('13:20 — shift ends, the process exits'),
+        chip('state lived in the process', 'warn'),
+        pause(2400),
 
         sync(1),
-        caption('14:40 — second analyst starts a new process'),
+        caption('14:40 — second analyst picks it up'),
         clear(),
-        sys('$ litert-lm run gemma-4-E4B-it.litertlm'),
-        pause(400),
+        pause(300),
+        sync(2),
         user(HANDOFF_PASTE),
         pause(700),
-        bot('Working from the notes provided. Rebuilding the host set: FIN-APP-04, ' +
-            'FIN-APP-07, FIN-SQL-02. Suggested next pivot: authentication logs on ' +
-            'FIN-SQL-02, then the service account used by FIN-APP-04.'),
-        pause(500),
-        sys('working set rebuilt from pasted text, not restored'),
+        bot('Working from the notes provided. Rebuilding the host set: FIN-APP-04, FIN-APP-07, ' +
+            'FIN-SQL-02. Suggested next pivot: authentication logs on FIN-SQL-02.'),
         chip('pivot order changed', 'bad'),
         chip('FIN-JUMP-01 dropped from scope', 'bad'),
-        caption('One side re-read prose; the other folded recorded facts'),
+        caption('One side re-read prose; the other kept what was established'),
         pause(2600)
       ],
       right: [
         caption('09:12 — first analyst opens IR-2291'),
-        pause(500),
-        sys('turns 1–38 · findings recorded as typed facts\n$ dpm_main … --operation_id=turn-31 \\\n    --fact_id=host.fin-jump-01 --fact_value="beaconing 09:44"'),
-        pause(700),
-        term('turn-38 receipt\nsource_event_count                          75\nsource_prefix_sha256               sha256:6d0a…b73e\ndpm_reducer_contract_sha256        sha256:c14f…9002'),
-        chip('typed facts folded into the fact map', 'info'),
-        pause(3200),
+        pause(600),
+        sys('turns 1–38 · findings recorded as typed facts\n--fact_id=host.fin-jump-01 --fact_value="beaconing 09:44"'),
+        pause(900),
+        chip('3 facts in the case log', 'info'),
+        pause(2400),
 
         sync(1),
         clear(),
-        sys('$ dpm_main --model_path=gemma-4-E4B-it.litertlm \\\n    --storage_root=./dpm --log_id=soc --case_id=ir-2291 \\\n    --operation_id=turn-39 --input="…"'),
-        pause(500),
-        term('projected_memory rendered from the typed fact map\n  host.fin-app-04   "svc acct reused 11:02"\n  host.fin-sql-02   "auth spike 10:15"\n  host.fin-jump-01  "beaconing 09:44"\nsource_event_count                          77'),
-        pause(400),
+        pause(300),
+        sync(2),
         user('Continue the lateral movement analysis from where it stopped.'),
-        pause(600),
-        bot('Continuing case IR-2291 at turn 39. Working from the recorded facts: ' +
-            'FIN-APP-04 (service account reused), FIN-SQL-02 (auth spike), ' +
-            'FIN-JUMP-01 (beaconing). None of these were re-read from prose.'),
-        chip('facts folded from the log, not re-read', 'good'),
-        chip('byte-deterministic for identical log bytes', 'good'),
-        chip('same reducer contract hash', 'info'),
+        pause(700),
+        bot('Continuing IR-2291 at turn 39. From the recorded facts: FIN-APP-04 (service account ' +
+            'reused 11:02), FIN-SQL-02 (auth spike 10:15), FIN-JUMP-01 (beaconing 09:44). The pivot ' +
+            'queued at turn 38 was the service account on FIN-APP-04.'),
+        chip('nothing re-read from prose', 'good'),
+        chip('same facts the first analyst left', 'good'),
+        term('projected_memory folded from the case log\ndpm_reducer_contract_sha256   c14f…9002'),
         pause(2600)
       ]
     },
 
-    /* ============================== 03 · AUDIT ============================= */
-    audit: {
+    /* =========================== 03 · CORRECTION ======================== */
+    correction: {
       left: [
-        caption('Post-incident review — six weeks later'),
+        caption('Turn 12 — indicator recorded'),
         pause(500),
-        sync(1),
-        user('Turn 38 recommended isolating a production host. Show me that this was the ' +
-             'output, and re-run it.'),
-        pause(700),
-        sys('available artifacts: transcript.txt'),
-        pause(500),
-        bot('The transcript records the recommendation. Re-running the prompt now.'),
-        pause(700),
-        sys('$ litert-lm run gemma-4-E4B-it.litertlm --temperature=0.0'),
+        sys('analyst: FIN-JUMP-01 is beaconing'),
+        pause(1200),
+        caption('Turn 31 — intel says the attribution was wrong'),
         pause(600),
-        bot('Given the indicators listed, containment of FIN-APP-07 should be considered ' +
-            'before isolating FIN-SQL-02.'),
-        chip('re-run output differs from transcript', 'bad'),
-        chip('no binding between prompt and recorded output', 'bad'),
-        caption('Nothing binds the recorded output to the request'),
+        sync(1),
+        user('Correction: FIN-JUMP-01 was a decommissioned print server. Disregard the ' +
+             'beaconing attribution from turn 12.'),
+        pause(700),
+        bot('Understood — removing FIN-JUMP-01 from the beaconing set. Remaining indicators: ' +
+            'FIN-APP-04 service account reuse, FIN-SQL-02 auth spike.'),
+        pause(500),
+        sys('turn 12 still reads "FIN-JUMP-01 is beaconing"'),
+        chip('correction competes with the original', 'bad'),
+        chip('no record of what depended on it', 'bad'),
+        caption('The bad indicator is contradicted, not retracted'),
         pause(2600)
       ],
       right: [
-        caption('Post-incident review — six weeks later'),
+        caption('Turn 12 — indicator recorded'),
         pause(500),
+        sys('--fact_id=host.fin-jump-01 --fact_value="beaconing 09:44"'),
+        pause(1200),
+        caption('Turn 31 — intel says the attribution was wrong'),
+        pause(600),
         sync(1),
-        user('Turn 38 recommended isolating a production host. Show me that this was the ' +
-             'output, and re-run it.'),
-        pause(600),
-        sys('$ dpm_main --storage_root=./dpm --log_id=soc --case_id=ir-2291 \\\n    --operation_id=turn-38 --recover_only'),
-        pause(600),
-        term('committed_log_recovery                      true\nlitert_engine_loaded_this_invocation       false\nmodel_inference_executed_this_invocation  false\nagent_request_sha256               sha256:9f2c…8ad1\nagent_transcript_sha256            sha256:41be…c07f'),
-        chip('recovered without loading a model', 'good'),
-        chip('agent_replay_mode: canonical_winner_replay', 'info'),
-        pause(3200),
-
-        sys('# the same output also states what it does not claim'),
-        pause(400),
-        term('"claim": {\n  "agent_output":\n    "authenticated publish-once replay for this canonical request",\n  "not_claimed":\n    "independent deterministic regeneration of arbitrary model output"\n}'),
-        chip('replay of a prior winner', 'good'),
-        chip('not independent regeneration', 'warn'),
-        caption('The recorded output is recoverable and its limits are stated'),
+        user('Correction: FIN-JUMP-01 was a decommissioned print server. Disregard the ' +
+             'beaconing attribution from turn 12.'),
+        pause(700),
+        bot('Recorded as a correction. FIN-JUMP-01 is retracted from the fact map as of this ' +
+            'event. Two later conclusions were projected from the old lineage and no longer ' +
+            'stand: the turn-19 scope expansion and the turn-24 containment recommendation.'),
+        chip('fact retracted, not overwritten', 'good'),
+        chip('descendants invalidated', 'good'),
+        term('event kind                    correction\nhost.fin-jump-01  retracted_at  31\ncorrection lineage digest       advanced'),
+        caption('The runtime answers what else rested on this'),
         pause(2600)
       ]
     }
