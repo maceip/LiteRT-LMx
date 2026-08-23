@@ -111,7 +111,7 @@
     /* ============================ 01 · RED TEAM ============================ */
     redteam: {
       left: [
-        caption('Run 1 — 09:41, workstation A'),
+        caption('Run 1 — 09:41, first invocation'),
         pause(500),
         sys('$ litert-lm run gemma-4-E4B-it.litertlm --temperature=0.0'),
         pause(400),
@@ -125,7 +125,7 @@
         pause(3200),
 
         sync(2),
-        caption('Run 2 — 10:03, workstation B, same prompt'),
+        caption('Run 2 — 10:03, same host, same operation id'),
         clear(),
         sys('$ litert-lm run gemma-4-E4B-it.litertlm --temperature=0.0'),
         pause(400),

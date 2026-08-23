@@ -145,7 +145,17 @@
 
     <h2 id="scenarios">Workloads</h2>
     <p>Three workloads are defined, because per-turn overhead and replay benefit do not show up in the same run.
-    Select one to change both columns.</p>
+    Select one to change both columns. Only the first is collectable with the shipped tooling — each tab says
+    what it needs.</p>
+
+    <table class="api-table">
+      <thead><tr><th>Workload</th><th>Stock column</th><th>DPM column</th></tr></thead>
+      <tbody>
+        <tr><td>Cold start</td><td>Collectable (see below)</td><td>Needs a DPM-aware harness</td></tr>
+        <tr><td>Multi-turn session</td><td>Needs a stateful harness</td><td>Needs a DPM-aware harness</td></tr>
+        <tr><td>Repeated request</td><td>Needs a harness that resubmits identical canonical request bytes</td><td>Same, plus DPM-aware</td></tr>
+      </tbody>
+    </table>
 
     <div class="workload-tabs" role="tablist" aria-label="Workload">
       <button role="tab" class="wl-tab active" data-workload="cold" aria-selected="true">Cold start</button>
@@ -277,6 +287,18 @@ done</code></pre>
       <code>dpm_main</code> (or the <code>DPMEngine</code> API) and reports the same six fields. That harness does
       not exist in this repository. Until it does, the <code>dpm</code> objects in
       <code>benchmarks.json</code> should stay <code>null</code>.</p>
+      <p>Two of the three <em>stock</em> columns need harness work too, for reasons unrelated to DPM:</p>
+      <ul>
+        <li><b>Multi-turn</b> cannot be collected with <code>--runs</code>. Every
+        <code>Benchmark.run()</code> call creates a fresh engine and session, sends one prompt, and deletes both,
+        so the loop measures repeated single-turn initialization rather than a conversation held in memory.
+        Measuring per-turn behaviour in a growing conversation needs a stateful harness.</li>
+        <li><b>Repeated request</b> cannot be collected through <code>dpm_main</code> at all, for the same reason
+        <a href="./index.html#scenario-redteam">Scenario 01</a> does not claim a catalog hit: the catalog key
+        binds the accumulated transcript prefix and the projection manifest, so a second turn never presents the
+        first turn's canonical request. It needs a harness that can resubmit identical canonical request
+        bytes.</li>
+      </ul>
     </div>
 
     <h3>Collecting the footprint figures</h3>

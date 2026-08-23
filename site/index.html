@@ -179,7 +179,8 @@ dpm_main \
         <p>An authorized engagement probes a SOC triage agent with a social-engineering ticket. To record the
         result as a finding, the team needs the same prompt to produce the same decision; if it does not, a
         re-run cannot confirm or contradict the first result.</p>
-        <p>The operator sends one probe, then repeats it verbatim twenty minutes later from a second workstation.</p>
+        <p>The operator sends one probe, then repeats it verbatim twenty minutes later — a second process against
+        the same durable root, under the same operation identity.</p>
       </div>
 
       <div class="stage-wrap">
@@ -215,6 +216,10 @@ dpm_main \
         <h3>What changed</h3>
         <p>The control harness answered the same probe two different ways, so the run does not establish whether
         the guardrail held.</p>
+        <p>Both runs address the same <code>--storage_root</code>, which is an ordinary local directory:
+        <code>event-log/</code> and <code>replay-catalog/</code> beneath it. Recovery works because the second
+        process reads the same log the first one wrote; a genuinely different machine would open its own log and
+        run a fresh turn, so a cross-host handoff means sharing or transferring that root.</p>
         <p>Under DPM the second probe reuses the same <b>operation identity</b>.
         <code>DPMEngine::RunTurn</code> finds the operation already bound to a committed response and returns
         <code>RecoverCommittedTurn</code> before reaching inference at all, so the run reports

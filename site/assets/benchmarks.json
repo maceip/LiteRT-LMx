@@ -1,5 +1,5 @@
 {
-  "_comment": "The `stock` columns come from `litert-lm benchmark`, except the two token-count fields, which it computes but never prints -- read those from BenchmarkInfo via the Python API or leave them null. The `dpm` columns have no harness yet: `litert-lm benchmark` never calls into runtime/dpm, so its output must NOT be pasted into a `dpm` object. For `footprint`, the event log is one append-only file whose model events inline the turn receipt, so those bytes are reported together; capsule rows stay null because dpm_main passes a null checkpoint repository. Any field left null renders as an em dash. Record device, backend, activation data type, token counts, run count and date in `environment`.",
+  "_comment": "Only the `cold` workload's `stock` column is collectable with the shipped tooling, and even there the two token-count fields must come from BenchmarkInfo via the Python API because the CLI never prints them. `multiturn` needs a stateful harness (Benchmark.run() rebuilds the engine and session every call). `restore` needs a harness that can resubmit identical canonical request bytes (dpm_main cannot). Every `dpm` column needs a DPM-aware harness: `litert-lm benchmark` never calls into runtime/dpm, so its output must NOT be pasted into a `dpm` object. For `footprint`, the event log is one append-only file whose model events inline the turn receipt, so those bytes are reported together; capsule rows stay null because dpm_main passes a null checkpoint repository. Any field left null renders as an em dash. Record device, backend, activation data type, token counts, run count and date in `environment`.",
   "environment": {
     "model": null,
     "backend": null,
@@ -13,7 +13,7 @@
   "workloads": {
     "cold": {
       "label": "Cold start",
-      "description": "A single turn from a fresh process. Because `litert-lm benchmark` runs its warmup and all iterations in one process, this workload must be collected as repeated single-run launches with --skip-warmup, one measured run per process, rather than with --runs.",
+      "description": "A single turn from a fresh process. Collect it as repeated single-run launches with --skip-warmup, one measured run per process; `litert-lm benchmark` warms up and then runs every --runs iteration in one process, so --runs does not measure a cold start. This is the only workload whose stock column is collectable with the shipped tooling.",
       "stock": {
         "init_time_in_second": null,
         "time_to_first_token_in_second": null,
@@ -33,7 +33,7 @@
     },
     "multiturn": {
       "label": "Multi-turn session",
-      "description": "A session carried across many turns against one --storage_root. Both columns keep the conversation in memory; the fork additionally appends each turn to the DPM event log, projects structured memory from it, and writes a receipt. This workload shows per-turn overhead rather than replay benefit.",
+      "description": "Per-turn behaviour in a growing conversation. NOT collectable with the shipped tooling: every Benchmark.run() call creates a fresh engine and session, sends one prompt, and deletes both, so --runs measures repeated single-turn initialization rather than a conversation held in memory. Both columns need a stateful harness before these fields can be populated.",
       "stock": {
         "init_time_in_second": null,
         "time_to_first_token_in_second": null,
@@ -53,7 +53,7 @@
     },
     "restore": {
       "label": "Repeated request",
-      "description": "The same canonical request is issued twice under different operation identities. The control runs inference both times; the fork's second run is served by the canonical replay catalog without executing inference, so this workload is where the fork is expected to win on time to first token.",
+      "description": "The same canonical request served without re-running inference. NOT collectable with the shipped tooling: dpm_main cannot resubmit an identical canonical request, because the catalog key binds the accumulated transcript prefix and the projection manifest, both of which move once the first turn commits. Reaching the catalog needs a harness that can submit identical canonical request bytes.",
       "stock": {
         "init_time_in_second": null,
         "time_to_first_token_in_second": null,
