@@ -262,6 +262,12 @@ class ExecutorSettingsBase {
   const std::string& GetLitertDispatchLibDir() const {
     return litert_dispatch_lib_dir_;
   }
+  // Directory containing dynamically loaded LiteRT accelerator libraries
+  // such as libLiteRtMetalAccelerator.dylib. This is independent of the NPU
+  // dispatch/compiler-plugin directory.
+  const std::string& GetLitertRuntimeLibDir() const {
+    return litert_runtime_lib_dir_;
+  }
 
   // Should be used by consumers who want to write to a single program cache
   // file. Returns, in order of preference:
@@ -296,6 +302,9 @@ class ExecutorSettingsBase {
   }
   void SetLitertDispatchLibDir(const std::string& litert_dispatch_lib_dir) {
     litert_dispatch_lib_dir_ = litert_dispatch_lib_dir;
+  }
+  void SetLitertRuntimeLibDir(const std::string& litert_runtime_lib_dir) {
+    litert_runtime_lib_dir_ = litert_runtime_lib_dir;
   }
 
   void SetScopedProgramCacheFile(
@@ -352,6 +361,11 @@ class ExecutorSettingsBase {
   // LiteRT dispatch library directory. If not set, the runtime will look for
   // the library in the path defined as the environment variables.
   std::string litert_dispatch_lib_dir_;
+
+  // LiteRT accelerator runtime library directory. When set, the LiteRT
+  // environment uses it to discover dynamically packaged CPU/GPU/NPU
+  // accelerator modules through its standard registry.
+  std::string litert_runtime_lib_dir_;
 
   bool disable_weight_cache_ = false;
   bool disable_program_cache_ = false;

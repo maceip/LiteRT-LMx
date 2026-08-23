@@ -117,6 +117,8 @@ def normal_flags(
     model: Path,
     storage_root: Path,
     operation_id: str,
+    backend: str,
+    runtime_library_dir: Path | None,
     num_cpu_threads: int,
     max_output_tokens: int,
     timestamp_us: int,
@@ -129,11 +131,15 @@ def normal_flags(
       f"--log_id={LOG_ID}",
       f"--case_id={CASE_ID}",
       f"--operation_id={operation_id}",
-      f"--num_cpu_threads={num_cpu_threads}",
+      f"--backend={backend}",
       f"--max_output_tokens={max_output_tokens}",
       f"--timestamp_us={timestamp_us}",
       f"--response_timestamp_us={response_timestamp_us}",
   ]
+  if runtime_library_dir is not None:
+    flags.append(f"--runtime_library_dir={runtime_library_dir}")
+  if backend == "cpu":
+    flags.append(f"--num_cpu_threads={num_cpu_threads}")
   if fact:
     flags.extend((f"--fact_id={FACT_ID}", f"--fact_value={FACT_VALUE}"))
   else:
@@ -181,7 +187,36 @@ def assert_model_identity(result: dict[str, Any]) -> None:
   )
 
 
-def assert_capability_boundary(result: dict[str, Any]) -> None:
+def assert_capability_boundary(
+    result: dict[str, Any], expected_backend: str
+) -> None:
+  require(
+      result["execution"]["configured_model_inference_backend"].lower() ==
+      expected_backend.lower(),
+      "DPM did not report the requested model-inference backend",
+  )
+  identity = result["identity"]
+  if identity["backend_identity_qualified"]:
+    require(
+        identity["runtime_artifact_sha256"] is not None and
+        identity["inference_profile_sha256"] is not None,
+        "qualified backend identity omitted its runtime or profile hash",
+    )
+    require(
+        identity["backend_identity_provenance"] ==
+        "durable-producing-execution-receipt",
+        "qualified backend identity has unclear provenance",
+    )
+  else:
+    require(
+        identity["runtime_artifact_sha256"] is None and
+        identity["inference_profile_sha256"] is None,
+        "unqualified backend identity exposed partial strong-claim hashes",
+    )
+  require(
+      identity["backend_identity_required_for_ordinary_dpm"] is False,
+      "backend identity incorrectly gates ordinary DPM",
+  )
   product = result["product_capabilities"]
   require(
       product["runtime_capabilities_observed_this_invocation"] is True,
@@ -193,6 +228,10 @@ def assert_capability_boundary(result: dict[str, Any]) -> None:
       memory["required_for_ordinary_dpm"] is True,
       "structured memory is not marked as the baseline",
   )
+  require(
+      memory["requires_qualified_backend_identity"] is False,
+      "structured memory incorrectly requires qualified backend identity",
+  )
   token_selection = product["deterministic_cpu_token_selection"]
   require(
       token_selection["available"] is True,
@@ -202,10 +241,23 @@ def assert_capability_boundary(result: dict[str, Any]) -> None:
       token_selection["required_for_ordinary_dpm"] is False,
       "CPU token selection incorrectly gates ordinary DPM",
   )
+  exact_output = product["exact_output_regeneration"]
+  require(
+      exact_output["required_for_ordinary_dpm"] is False,
+      "exact-output regeneration incorrectly gates ordinary DPM",
+  )
+  require(
+      exact_output["requires_qualified_backend_identity"] is True,
+      "exact-output regeneration omitted its backend-identity requirement",
+  )
   capsule = product["capsule_restore"]
   require(
       capsule["required_for_ordinary_dpm"] is False,
       "capsule restore incorrectly gates ordinary DPM",
+  )
+  require(
+      capsule["requires_qualified_backend_identity"] is True,
+      "capsule restore omitted its backend-identity requirement",
   )
   require(
       capsule["available"] is False,
@@ -225,6 +277,8 @@ def assert_recovered_result(
   for field in ("projected_memory", "decision_output", "decision_token_ids"):
     require(recovered[field] == original[field], f"recovery changed {field}")
   for field in (
+      "backend_identity_qualified",
+      "backend_identity_provenance",
       "model_artifact_sha256",
       "runtime_artifact_sha256",
       "inference_profile_sha256",
@@ -254,6 +308,23 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
   parser.add_argument("--model_path", required=True, type=Path)
   parser.add_argument("--dpm_binary", required=True, type=Path)
   parser.add_argument("--storage_parent", type=Path)
+  parser.add_argument(
+      "--backend",
+      default="cpu",
+      help="backend for fact turns and, by default, recall turns",
+  )
+  parser.add_argument(
+      "--recall_backend",
+      help=(
+          "optional different backend for recall and committed recovery; "
+          "exercises one durable log across delegates"
+      ),
+  )
+  parser.add_argument(
+      "--runtime_library_dir",
+      type=Path,
+      help="directory containing dynamically loaded LiteRT accelerators",
+  )
   parser.add_argument("--num_cpu_threads", type=int, default=4)
   parser.add_argument("--max_output_tokens", type=int, default=16)
   parser.add_argument("--timeout_seconds", type=int, default=600)
@@ -270,6 +341,15 @@ def acceptance_main(args: argparse.Namespace) -> dict[str, Any]:
   require(args.num_cpu_threads > 0, "--num_cpu_threads must be positive")
   require(args.max_output_tokens > 0, "--max_output_tokens must be positive")
   require(args.timeout_seconds > 0, "--timeout_seconds must be positive")
+  recall_backend = args.recall_backend or args.backend
+
+  runtime_library_dir = None
+  if args.runtime_library_dir is not None:
+    runtime_library_dir = args.runtime_library_dir.resolve(strict=True)
+    require(
+        runtime_library_dir.is_dir(),
+        "--runtime_library_dir is not a directory",
+    )
 
   storage_parent = None
   if args.storage_parent is not None:
@@ -306,6 +386,8 @@ def acceptance_main(args: argparse.Namespace) -> dict[str, Any]:
               model,
               store,
               FACT_OPERATION_ID,
+              args.backend,
+              runtime_library_dir,
               args.num_cpu_threads,
               args.max_output_tokens,
               timestamp_us=1_000_000,
@@ -316,7 +398,7 @@ def acceptance_main(args: argparse.Namespace) -> dict[str, Any]:
       )
       timings[f"store_{label}_fact_seconds"] = elapsed
       assert_model_identity(fact)
-      assert_capability_boundary(fact)
+      assert_capability_boundary(fact, args.backend)
       fact_results.append(fact)
 
       print(f"Running independent store {label} recall turn...", file=sys.stderr)
@@ -326,6 +408,8 @@ def acceptance_main(args: argparse.Namespace) -> dict[str, Any]:
               model,
               store,
               RECALL_OPERATION_ID,
+              recall_backend,
+              runtime_library_dir,
               args.num_cpu_threads,
               args.max_output_tokens,
               timestamp_us=2_000_000,
@@ -336,7 +420,7 @@ def acceptance_main(args: argparse.Namespace) -> dict[str, Any]:
       )
       timings[f"store_{label}_recall_seconds"] = elapsed
       assert_model_identity(recall)
-      assert_capability_boundary(recall)
+      assert_capability_boundary(recall, recall_backend)
       require(
           recall["decision_output"].strip() == FACT_VALUE,
           "Gemma 4 did not recall the deterministic structured fact",
@@ -361,6 +445,8 @@ def acceptance_main(args: argparse.Namespace) -> dict[str, Any]:
             model,
             stores[0],
             RECALL_OPERATION_ID,
+            recall_backend,
+            runtime_library_dir,
             args.num_cpu_threads,
             args.max_output_tokens,
             timestamp_us=2_000_000,
@@ -371,7 +457,7 @@ def acceptance_main(args: argparse.Namespace) -> dict[str, Any]:
     )
     timings["committed_recovery_with_model_seconds"] = elapsed
     assert_model_identity(committed_recovery)
-    assert_capability_boundary(committed_recovery)
+    assert_capability_boundary(committed_recovery, recall_backend)
     assert_recovered_result(recall_results[0], committed_recovery)
     require(
         committed_recovery["execution"]["committed_log_recovery"] is True,
@@ -431,6 +517,9 @@ def acceptance_main(args: argparse.Namespace) -> dict[str, Any]:
       ),
       "model_builder_invoked": False,
       "model_transformation_invoked": False,
+      "fact_model_inference_backend": args.backend,
+      "recall_model_inference_backend": recall_backend,
+      "cross_backend_log_continuity": args.backend != recall_backend,
       "independent_store_receipts_identical": True,
       "recalled_value": FACT_VALUE,
       "decision_token_ids": accepted_token_ids,

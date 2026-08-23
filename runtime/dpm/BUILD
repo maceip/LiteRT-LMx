@@ -199,6 +199,26 @@ cc_test(
 )
 
 cc_test(
+    name = "backend_independent_dpm_test",
+    srcs = ["backend_independent_dpm_test.cc"],
+    deps = [
+        ":deterministic_dpm_fact_map_projector",
+        ":dpm",
+        "//runtime/engine:engine_interface",
+        "//runtime/engine:engine_settings",
+        "//runtime/executor:executor_settings_base",
+        "//runtime/platform/hash",
+        "//support/tokenizer",
+        "@com_google_absl//absl/functional:any_invocable",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings:string_view",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "dpm_fact_map_test",
     srcs = ["dpm_fact_map_test.cc"],
     data = glob(["testdata/factmap/*"]),

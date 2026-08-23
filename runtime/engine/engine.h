@@ -481,6 +481,15 @@ class EngineT {
   // Get the reference to the tokenizer for the engine.
   virtual const support::Tokenizer& GetTokenizer() const = 0;
 
+  // Returns the content identity of the exact model artifact retained by this
+  // Engine. This measurement is independent of the selected execution
+  // backend and is therefore available to ordinary consumers that do not
+  // require a serializable session or an exact-output profile.
+  virtual absl::StatusOr<Hash256> GetModelArtifactHash() const {
+    return absl::UnimplementedError(
+        "Engine-derived model artifact identity is not available.");
+  }
+
   // Derives the authoritative handoff identity from the exact artifacts and
   // concrete runtime already loaded by this engine plus a fully-resolved copy
   // of `session_config`. The default preserves source compatibility while

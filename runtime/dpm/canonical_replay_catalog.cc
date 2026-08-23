@@ -266,14 +266,8 @@ absl::StatusOr<CanonicalReplayKey> DecodeCanonicalReplayKey(
                         reader.ReadU32("canonical replay stage"));
   key.stage = static_cast<DPMReplayStage>(stage);
   ABSL_ASSIGN_OR_RETURN(
-      key.runtime_identity.model_artifact_hash,
+      key.model_artifact_hash,
       reader.ReadHash("canonical replay model artifact hash"));
-  ABSL_ASSIGN_OR_RETURN(
-      key.runtime_identity.runtime_artifact_hash,
-      reader.ReadHash("canonical replay runtime artifact hash"));
-  ABSL_ASSIGN_OR_RETURN(
-      key.runtime_identity.inference_profile_hash,
-      reader.ReadHash("canonical replay inference profile hash"));
   ABSL_ASSIGN_OR_RETURN(
       key.canonical_request_hash,
       reader.ReadHash("canonical replay request hash"));
@@ -775,11 +769,9 @@ absl::StatusOr<bool> PublishCreateOnce(
 
 absl::Status ValidateCanonicalReplayKey(const CanonicalReplayKey& key) {
   ABSL_RETURN_IF_ERROR(ValidateDPMReplayStage(key.stage));
-  if (IsZeroHash(key.runtime_identity.model_artifact_hash) ||
-      IsZeroHash(key.runtime_identity.runtime_artifact_hash) ||
-      IsZeroHash(key.runtime_identity.inference_profile_hash)) {
+  if (IsZeroHash(key.model_artifact_hash)) {
     return absl::InvalidArgumentError(
-        "Canonical replay runtime identity hashes must be nonzero.");
+        "Canonical replay model artifact hash must be nonzero.");
   }
   if (IsZeroHash(key.canonical_request_hash)) {
     return absl::InvalidArgumentError(
@@ -853,9 +845,7 @@ absl::StatusOr<std::string> EncodeCanonicalReplayKey(
   std::string bytes(kKeyMagic.data(), kKeyMagic.size());
   AppendU32(kKeyFormatVersion, &bytes);
   AppendU32(static_cast<uint32_t>(key.stage), &bytes);
-  AppendHash(key.runtime_identity.model_artifact_hash, &bytes);
-  AppendHash(key.runtime_identity.runtime_artifact_hash, &bytes);
-  AppendHash(key.runtime_identity.inference_profile_hash, &bytes);
+  AppendHash(key.model_artifact_hash, &bytes);
   AppendHash(key.canonical_request_hash, &bytes);
   ABSL_RETURN_IF_ERROR(AppendString(key.request_contract,
                                     kMaximumCanonicalReplayContractBytes,

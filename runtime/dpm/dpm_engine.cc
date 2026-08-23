@@ -354,7 +354,7 @@ Hash256 ComputeLogicalAgentRequestHash(
     const TranscriptCursor& transcript_before_turn,
     absl::string_view canonical_agent_input, uint32_t max_decision_tokens,
     const Hash256& correction_digest, const Hash256& projection_manifest_hash,
-    const SessionHandoffIdentity& agent_identity) {
+    const Hash256& agent_model_artifact_hash) {
   TranscriptCursor logical_prefix = transcript_before_turn;
   if (!logical_prefix.correction_digest.has_value() ||
       *logical_prefix.correction_digest != correction_digest) {
@@ -381,20 +381,8 @@ Hash256 ComputeLogicalAgentRequestHash(
   UpdateBytesFrame(
       'M',
       absl::string_view(reinterpret_cast<const char*>(
-                            agent_identity.model_artifact_hash.bytes.data()),
-                        agent_identity.model_artifact_hash.bytes.size()),
-      &hasher);
-  UpdateBytesFrame(
-      'R',
-      absl::string_view(reinterpret_cast<const char*>(
-                            agent_identity.runtime_artifact_hash.bytes.data()),
-                        agent_identity.runtime_artifact_hash.bytes.size()),
-      &hasher);
-  UpdateBytesFrame(
-      'P',
-      absl::string_view(reinterpret_cast<const char*>(
-                            agent_identity.inference_profile_hash.bytes.data()),
-                        agent_identity.inference_profile_hash.bytes.size()),
+                            agent_model_artifact_hash.bytes.data()),
+                        agent_model_artifact_hash.bytes.size()),
       &hasher);
   constexpr char kLimitTag = 'L';
   hasher.Update(absl::string_view(&kLimitTag, 1));
@@ -546,9 +534,7 @@ absl::Status ValidateReceiptAndAdvance(const DPMLogSnapshot& snapshot,
       receipt.projected_memory.empty() ||
       receipt.projected_memory.size() > kMaximumDPMEventPayloadBytes ||
       receipt.decision_token_ids.empty() ||
-      IsZeroHash(receipt.agent_session_identity.model_artifact_hash) ||
-      IsZeroHash(receipt.agent_session_identity.runtime_artifact_hash) ||
-      IsZeroHash(receipt.agent_session_identity.inference_profile_hash) ||
+      IsZeroHash(receipt.agent_model_artifact_hash) ||
       receipt.max_decision_tokens == 0 ||
       receipt.max_decision_tokens > kMaximumDPMGenerationTokens ||
       IsZeroHash(receipt.agent_request_hash) ||
@@ -570,6 +556,8 @@ absl::Status ValidateReceiptAndAdvance(const DPMLogSnapshot& snapshot,
       receipt.projection_manifest.source_event_count != response.index ||
       receipt.projection_manifest.input_event_index !=
           receipt.input_event_index ||
+      receipt.projection_manifest.model_artifact_hash !=
+          receipt.agent_model_artifact_hash ||
       ComputeCanonicalDPMProjectionOutputHash(receipt.projected_memory) !=
           receipt.projection_manifest.output_hash) {
     return absl::DataLossError(
@@ -613,8 +601,8 @@ absl::Status ValidateReceiptAndAdvance(const DPMLogSnapshot& snapshot,
             *receipt.projection_manifest.baseline_output_hash ||
         baseline.correction_digest != expected_baseline_correction_digest ||
         baseline.config_hash != receipt.projection_manifest.config_hash ||
-        baseline.runtime_identity !=
-            receipt.projection_manifest.runtime_identity ||
+        baseline.model_artifact_hash !=
+            receipt.projection_manifest.model_artifact_hash ||
         baseline.replay_mode != receipt.projection_manifest.replay_mode ||
         baseline.exact_profile_id !=
             receipt.projection_manifest.exact_profile_id) {
@@ -624,6 +612,16 @@ absl::Status ValidateReceiptAndAdvance(const DPMLogSnapshot& snapshot,
     }
   }
   ABSL_RETURN_IF_ERROR(ValidateDPMTurnReceiptReplayEvidence(receipt));
+  if (receipt.agent_backend_identity.has_value() &&
+      (IsZeroHash(receipt.agent_backend_identity->model_artifact_hash) ||
+       IsZeroHash(receipt.agent_backend_identity->runtime_artifact_hash) ||
+       IsZeroHash(receipt.agent_backend_identity->inference_profile_hash) ||
+       receipt.agent_backend_identity->model_artifact_hash !=
+           receipt.agent_model_artifact_hash)) {
+    return absl::DataLossError(
+        "DPM turn receipt has an incomplete or mismatched optional backend "
+        "identity.");
+  }
   ABSL_ASSIGN_OR_RETURN(
       const Hash256 expected_agent_replay_request_hash,
       ComputeReceiptAgentReplayRequestHash(snapshot, response, receipt));
@@ -649,7 +647,7 @@ absl::Status ValidateReceiptAndAdvance(const DPMLogSnapshot& snapshot,
           receipt.max_decision_tokens,
           receipt.projection_manifest.correction_digest,
           receipt.projection_manifest.manifest_hash,
-          receipt.agent_session_identity) != receipt.agent_request_hash) {
+          receipt.agent_model_artifact_hash) != receipt.agent_request_hash) {
     return absl::DataLossError(
         "DPM turn receipt agent request hash is not canonical.");
   }
@@ -681,7 +679,7 @@ struct AuthoritativeLogIndex {
   std::unordered_map<std::string, OperationRecord> operations;
   const DPMEvent* pending_input = nullptr;
   Hash256 correction_digest;
-  std::optional<SessionHandoffIdentity> agent_identity;
+  std::optional<Hash256> agent_model_artifact_hash;
   TranscriptCursor transcript;
 };
 
@@ -739,11 +737,12 @@ absl::StatusOr<AuthoritativeLogIndex> ValidateAndIndexAuthoritativeLog(
           "DPM turn receipt correction digest is not derived from the raw "
           "log.");
     }
-    if (!index.agent_identity.has_value()) {
-      index.agent_identity = receipt.agent_session_identity;
-    } else if (*index.agent_identity != receipt.agent_session_identity) {
+    if (!index.agent_model_artifact_hash.has_value()) {
+      index.agent_model_artifact_hash = receipt.agent_model_artifact_hash;
+    } else if (*index.agent_model_artifact_hash !=
+               receipt.agent_model_artifact_hash) {
       return absl::DataLossError(
-          "A DPM log cannot mix agent model/runtime/profile identities.");
+          "A DPM log cannot mix agent model artifact identities.");
     }
     if (operation.input == nullptr ||
         operation.input->index != receipt.input_event_index ||
@@ -987,8 +986,11 @@ DPMEngine::RequireCurrentCapsuleRestoreAuthority() const {
                         BuildCapsuleRestoreAuthority(*admission));
   ABSL_RETURN_IF_ERROR(
       ValidateCapsuleRestoreAuthorityForAdmission(authority, *admission));
-  if (authority.capability.session_identity !=
-      agent_runtime_->GetSessionHandoffIdentity()) {
+  const std::optional<SessionHandoffIdentity> qualified_backend_identity =
+      agent_runtime_->GetQualifiedBackendIdentity();
+  if (!qualified_backend_identity.has_value() ||
+      authority.capability.session_identity !=
+          *qualified_backend_identity) {
     return absl::FailedPreconditionError(
         "Current atomic CapsuleRestore authority belongs to another loaded "
         "agent runtime.");
@@ -999,7 +1001,9 @@ DPMEngine::RequireCurrentCapsuleRestoreAuthority() const {
   ABSL_RETURN_IF_ERROR(ValidateDPMStageCapabilities(stage));
   if (stage.stage != DPMCapabilityStage::kAgentDecision ||
       stage.replay_mode != agent_runtime_->GetReplayMode() ||
-      stage.runtime_identity != authority.capability.session_identity) {
+      stage.qualified_backend_identity != qualified_backend_identity ||
+      *stage.qualified_backend_identity !=
+          authority.capability.session_identity) {
     return absl::DataLossError(
         "CapsuleRestore authority disagrees with the active agent stage.");
   }
@@ -1073,18 +1077,27 @@ absl::Status DPMEngine::ValidateConfiguration() const {
     return absl::FailedPreconditionError(
         "DPM agent replay mode and derived exact profile disagree.");
   }
-  const SessionHandoffIdentity& identity =
-      agent_runtime_->GetSessionHandoffIdentity();
-  if (IsZeroHash(identity.model_artifact_hash) ||
-      IsZeroHash(identity.runtime_artifact_hash) ||
-      IsZeroHash(identity.inference_profile_hash)) {
+  const Hash256& model_artifact_hash =
+      agent_runtime_->GetModelArtifactHash();
+  if (IsZeroHash(model_artifact_hash)) {
     return absl::FailedPreconditionError(
-        "DPM agent runtime has not resolved its loaded session identity.");
+        "DPM agent runtime has not resolved its loaded model identity.");
+  }
+  const std::optional<SessionHandoffIdentity> qualified_backend_identity =
+      agent_runtime_->GetQualifiedBackendIdentity();
+  if (agent_replay_mode == DPMReplayMode::kExactRegeneration &&
+      !qualified_backend_identity.has_value()) {
+    return absl::FailedPreconditionError(
+        "ExactRegeneration requires a qualified backend identity.");
   }
   const bool uses_session_checkpoints = config_.restore_session_checkpoints ||
       config_.checkpoint_interval_turns != 0;
   if (!uses_session_checkpoints) {
     return absl::OkStatus();
+  }
+  if (!qualified_backend_identity.has_value()) {
+    return absl::FailedPreconditionError(
+        "DPM session checkpoints require a qualified backend identity.");
   }
   if (checkpoint_repository_ == nullptr || evidence_repository_ == nullptr) {
     return absl::InvalidArgumentError(
@@ -1143,7 +1156,10 @@ absl::StatusOr<DPMCapabilities> DPMEngine::GetCapabilities() const {
   if (projection.stage != DPMCapabilityStage::kProjection ||
       agent.stage != DPMCapabilityStage::kAgentDecision ||
       projection.replay_mode != agent.replay_mode ||
-      agent.runtime_identity != agent_runtime_->GetSessionHandoffIdentity() ||
+      projection.model_artifact_hash != agent.model_artifact_hash ||
+      agent.model_artifact_hash != agent_runtime_->GetModelArtifactHash() ||
+      agent.qualified_backend_identity !=
+          agent_runtime_->GetQualifiedBackendIdentity() ||
       projection.max_output_tokens == 0 ||
       agent.max_output_tokens <
           static_cast<uint32_t>(config_.max_decision_tokens)) {
@@ -1186,8 +1202,9 @@ absl::StatusOr<DPMCapabilities> DPMEngine::GetCapabilities() const {
         *current_agent_exact_admission_id !=
             *agent.exact_profile_admission_record_id ||
         projection.exact_profile->session_identity !=
-            projection.runtime_identity ||
-        agent.exact_profile->session_identity != agent.runtime_identity) {
+            *projection.qualified_backend_identity ||
+        agent.exact_profile->session_identity !=
+            *agent.qualified_backend_identity) {
       return absl::DataLossError(
           "DPM exact stage profile identity differs from its loaded runtime "
           "identity.");
@@ -1265,7 +1282,9 @@ absl::StatusOr<DPMCapabilities> DPMEngine::GetCapabilities() const {
         BuildCapsuleRestoreAuthority(*state_witness_admission));
     ABSL_RETURN_IF_ERROR(ValidateCapsuleRestoreAuthorityForAdmission(
         authority, *state_witness_admission));
-    if (authority.capability.session_identity != agent.runtime_identity) {
+    if (!agent.qualified_backend_identity.has_value() ||
+        authority.capability.session_identity !=
+            *agent.qualified_backend_identity) {
       return absl::DataLossError(
           "DPM CapsuleRestore capability belongs to another agent runtime.");
     }
@@ -1321,24 +1340,30 @@ absl::StatusOr<DPMCapabilities> DPMEngine::GetCapabilities() const {
       DPMGuaranteeAvailability{
           .guarantee = DPMGuarantee::kCapsuleRestore,
           .available =
+              capabilities.agent.qualified_backend_identity.has_value() &&
               capabilities.checkpoints.checkpoint_transport_configured &&
               capabilities.checkpoints
                   .operation_evidence_transport_configured &&
               capsule_admitted,
           .unavailable_reason =
-              !capabilities.checkpoints.checkpoint_transport_configured
+              !capabilities.agent.qualified_backend_identity.has_value()
+                  ? "qualified_backend_identity_unavailable"
+                  : (!capabilities.checkpoints.checkpoint_transport_configured
                   ? "checkpoint_transport_not_configured"
                   : (!capabilities.checkpoints
                            .operation_evidence_transport_configured
                          ? "operation_evidence_transport_not_configured"
                          : (!capsule_admitted ? "capsule_restore_not_admitted"
-                         : "")),
+                         : ""))),
       },
       DPMGuaranteeAvailability{
           .guarantee = DPMGuarantee::kExactRegeneration,
           .available = exact_mode,
           .unavailable_reason =
-              exact_mode ? "" : "active_mode_is_canonical_winner_replay",
+              !capabilities.agent.qualified_backend_identity.has_value()
+                  ? "qualified_backend_identity_unavailable"
+                  : (exact_mode ? ""
+                                : "active_mode_is_canonical_winner_replay"),
       },
       DPMGuaranteeAvailability{
           .guarantee = DPMGuarantee::kFailClosedCapabilities,
@@ -1511,10 +1536,11 @@ absl::Status DPMEngine::ValidateRestoreCandidate(
           receipt.projection_manifest.correction_digest ||
       descriptor.agent_request_hash != receipt.agent_request_hash ||
       descriptor.agent_transcript_hash != receipt.agent_transcript_hash ||
-      descriptor.session_identity != receipt.agent_session_identity ||
+      !receipt.agent_backend_identity.has_value() ||
+      descriptor.session_identity != *receipt.agent_backend_identity ||
       descriptor.correction_digest != projection.manifest.correction_digest ||
-      !(descriptor.session_identity ==
-        agent_runtime_->GetSessionHandoffIdentity()) ||
+      agent_runtime_->GetQualifiedBackendIdentity() !=
+          receipt.agent_backend_identity ||
       descriptor.key_id != config_.checkpoint_key_id ||
       descriptor.capsule_restore_capability_id !=
           current_authority.authority.capability.capability_id ||
@@ -1727,8 +1753,9 @@ DPMEngine::FindRestoreCandidate(
          (receipt.agent_exact_profile_id != current_exact_profile_id ||
           receipt.agent_exact_profile_admission_record_id !=
               current_exact_profile_admission_id)) ||
-        receipt.agent_session_identity !=
-            agent_runtime_->GetSessionHandoffIdentity() ||
+        !receipt.agent_backend_identity.has_value() ||
+        receipt.agent_backend_identity !=
+            agent_runtime_->GetQualifiedBackendIdentity() ||
         receipt.format_version != DPMTurnReceipt::kFormatVersion ||
         !receipt.published_checkpoint_capture.has_value() ||
         receipt.agent_capsule_restore_capability_id !=
@@ -1959,7 +1986,8 @@ absl::StatusOr<DPMEngine::CheckpointCapture> DPMEngine::CaptureProducingSession(
   }
   ABSL_ASSIGN_OR_RETURN(SessionHandoffIdentity session_identity,
                         session->GetSessionHandoffIdentity());
-  if (session_identity != agent_runtime_->GetSessionHandoffIdentity() ||
+  if (agent_runtime_->GetQualifiedBackendIdentity() !=
+          std::optional<SessionHandoffIdentity>(session_identity) ||
       session_identity !=
           capsule_restore_authority.authority.capability.session_identity) {
     return absl::FailedPreconditionError(
@@ -2251,9 +2279,10 @@ DPMEngine::BuildExactWorkerCheckpointCapture(
         "correction epoch.");
   }
   if (physical_execution.capture_run_policy !=
-          ExactRegenerationCaptureRunPolicy::kRunZeroOnly ||
+      ExactRegenerationCaptureRunPolicy::kRunZeroOnly ||
       run_zero.run_index != 0 ||
-      durable.session_identity != agent_runtime_->GetSessionHandoffIdentity() ||
+      agent_runtime_->GetQualifiedBackendIdentity() !=
+          std::optional<SessionHandoffIdentity>(durable.session_identity) ||
       transient.session_identity != durable.session_identity ||
       durable.key_id != config_.checkpoint_key_id ||
       durable.envelope_size != authenticated_envelope.size() ||
@@ -2509,12 +2538,15 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
   // projection, agent, and checkpoint capability preflight before any new
   // mutation or inference work.
   ABSL_RETURN_IF_ERROR(ValidateConfiguration());
-  const SessionHandoffIdentity& loaded_identity =
-      agent_runtime_->GetSessionHandoffIdentity();
-  if (initial_index.agent_identity.has_value() &&
-      *initial_index.agent_identity != loaded_identity) {
+  const Hash256& loaded_model_artifact_hash =
+      agent_runtime_->GetModelArtifactHash();
+  const std::optional<SessionHandoffIdentity> loaded_backend_identity =
+      agent_runtime_->GetQualifiedBackendIdentity();
+  if (initial_index.agent_model_artifact_hash.has_value() &&
+      *initial_index.agent_model_artifact_hash !=
+          loaded_model_artifact_hash) {
     return absl::FailedPreconditionError(
-        "DPM log agent identity does not match the loaded engine profile.");
+        "DPM log model identity does not match the loaded model artifact.");
   }
 
   DPMLogSnapshot source_snapshot;
@@ -2555,10 +2587,11 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
     return absl::DataLossError(
         "DPM input append did not produce the sole recoverable tail turn.");
   }
-  if (source_index.agent_identity.has_value() &&
-      *source_index.agent_identity != loaded_identity) {
+  if (source_index.agent_model_artifact_hash.has_value() &&
+      *source_index.agent_model_artifact_hash !=
+          loaded_model_artifact_hash) {
     return absl::FailedPreconditionError(
-        "DPM log agent identity changed before generation.");
+        "DPM log model identity changed before generation.");
   }
   ABSL_ASSIGN_OR_RETURN(
       Hash256 source_prefix,
@@ -2576,6 +2609,11 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
                         projection_provider_->Project(projection_request));
   ABSL_RETURN_IF_ERROR(
       ValidateProjectionOutcome(projection, projection_request));
+  if (projection.manifest.model_artifact_hash !=
+      loaded_model_artifact_hash) {
+    return absl::FailedPreconditionError(
+        "DPM projection and agent stages loaded different model artifacts.");
+  }
   if (projection.manifest.correction_digest != source_index.correction_digest) {
     return absl::FailedPreconditionError(
         "DPM projection correction digest is not derived from the raw log.");
@@ -2595,7 +2633,7 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
   const Hash256 agent_request_hash = ComputeLogicalAgentRequestHash(
       source_index.transcript, canonical_agent_input, max_decision_tokens,
       projection.manifest.correction_digest, projection.manifest.manifest_hash,
-      loaded_identity);
+      loaded_model_artifact_hash);
 
   ABSL_ASSIGN_OR_RETURN(
       std::vector<DPMAgentGenerationRequest::PrefillChunk> full_chunks,
@@ -2680,14 +2718,18 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
 
   std::unique_ptr<Engine::Session> session;
   auto validate_created_session =
-      [&loaded_identity](Engine::Session* candidate) -> absl::Status {
+      [&loaded_backend_identity](
+          Engine::Session* candidate) -> absl::Status {
     if (candidate == nullptr) {
       return absl::InternalError("DPM agent runtime returned a null session.");
+    }
+    if (!loaded_backend_identity.has_value()) {
+      return absl::OkStatus();
     }
     absl::StatusOr<SessionHandoffIdentity> candidate_identity =
         candidate->GetSessionHandoffIdentity();
     if (!candidate_identity.ok()) return candidate_identity.status();
-    if (*candidate_identity != loaded_identity) {
+    if (*candidate_identity != *loaded_backend_identity) {
       return absl::FailedPreconditionError(
           "DPM session identity does not match its loaded agent runtime.");
     }
@@ -2772,7 +2814,7 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
         durable_options.key_id = config_.checkpoint_key_id;
         durable_options.authentication_key =
             config_.checkpoint_authentication_key;
-        durable_options.expected_identity = loaded_identity;
+        durable_options.expected_identity = *loaded_backend_identity;
         SessionHandoffOptions transient_options;
         transient_options.key_id =
             std::string(kFreshWorkerTransientRestoreKeyId);
@@ -2781,7 +2823,7 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
             kWinnerRestoreTransientKeyDomain, agent_request_hash,
             selected_checkpoint->artifact.descriptor.descriptor_id,
             request.operation_id);
-        transient_options.expected_identity = loaded_identity;
+        transient_options.expected_identity = *loaded_backend_identity;
 
         std::string transient_envelope;
         StringByteSource durable_source(
@@ -2790,7 +2832,7 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
         ABSL_ASSIGN_OR_RETURN(
             const SessionHandoffReauthenticationEvidence reauthentication,
             ReauthenticateSessionHandoffToWithEvidence(
-                durable_source, loaded_identity, durable_options,
+                durable_source, *loaded_backend_identity, durable_options,
                 transient_options,
                 kFreshWorkerDurableRestoreToTransientReauthenticationPurpose,
                 &transient_sink));
@@ -2852,8 +2894,14 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
         return attempt;
       }
       if (!attempt.execution.prepared_prefill_plan.has_value()) {
-        return absl::DataLossError(
-            "WinnerReplay live producer omitted its prepared work.");
+        if (loaded_backend_identity.has_value() ||
+            selected_checkpoint != nullptr ||
+            attempt.execution.capsule_restore_evidence.has_value()) {
+          return absl::DataLossError(
+              "Qualified or capsule-backed WinnerReplay producer omitted "
+              "its prepared work.");
+        }
+        return attempt;
       }
       if (selected_checkpoint == nullptr) {
         if (attempt.execution.capsule_restore_evidence.has_value()) {
@@ -3013,7 +3061,7 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
         restore_options.key_id = config_.checkpoint_key_id;
         restore_options.authentication_key =
             config_.checkpoint_authentication_key;
-        restore_options.expected_identity = loaded_identity;
+        restore_options.expected_identity = *loaded_backend_identity;
         restore_source.emplace(
             selected_checkpoint->artifact.authenticated_envelope);
         physical_input.durable_restore_source = &*restore_source;
@@ -3023,7 +3071,7 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
         capture_options.key_id = config_.checkpoint_key_id;
         capture_options.authentication_key =
             config_.checkpoint_authentication_key;
-        capture_options.expected_identity = loaded_identity;
+        capture_options.expected_identity = *loaded_backend_identity;
         capture_sink.emplace(&attempt.staged_capsule);
         physical_input.staging_capture_destination = &*capture_sink;
         physical_input.staging_capture_options = &capture_options;
@@ -3359,7 +3407,17 @@ absl::StatusOr<DPMTurnResult> DPMEngine::RunTurn(
     receipt.input_event_index = input_event_index;
     receipt.response_event_index = response_event_index;
     receipt.projection_manifest = projection.manifest;
-    receipt.agent_session_identity = loaded_identity;
+    receipt.agent_model_artifact_hash = loaded_model_artifact_hash;
+    // A qualified identity is producing-execution provenance, not merely the
+    // identity of the backend loaded by this invocation. WinnerReplay catalog
+    // hits can return an authenticated result produced elsewhere, so do not
+    // misattribute that result to an idle local session. ExactRegeneration has
+    // its own authenticated worker evidence and always requires the qualified
+    // identity during admission.
+    if (agent_execution.mode == DPMReplayMode::kExactRegeneration ||
+        agent_execution.producing_session_matches_output) {
+      receipt.agent_backend_identity = loaded_backend_identity;
+    }
     receipt.max_decision_tokens = max_decision_tokens;
     receipt.agent_request_hash = agent_request_hash;
     receipt.agent_replay_mode = agent_execution.mode;

@@ -2575,6 +2575,18 @@ absl::Status LlmLiteRtCompiledModelExecutorBase::BindSamplerToContext(
     sampler_params.set_temperature(1.0f);
     sampler_params.set_seed(0);
   }
+  const LlmExecutorSettings settings = [this]() {
+    absl::MutexLock lock(executor_settings_mutex_);
+    return executor_settings_;
+  }();
+  ABSL_ASSIGN_OR_RETURN(const Backend sampler_backend,
+                        GetSamplerBackend(settings, sampler_params));
+  if (!initialized_sampler_backend_.has_value() ||
+      *initialized_sampler_backend_ != sampler_backend) {
+    return absl::FailedPreconditionError(
+        "Cannot change the backend of a live sampler; sampler-backend "
+        "changes require a newly initialized sampler.");
+  }
   if (!initialized_sampler_type_.has_value() ||
       *initialized_sampler_type_ != static_cast<int>(sampler_params.type())) {
     return absl::FailedPreconditionError(
@@ -2615,7 +2627,7 @@ LlmLiteRtCompiledModelExecutorBase::CreateSamplerForContext(
     return executor_settings_;
   }();
   ABSL_ASSIGN_OR_RETURN(const Backend sampler_backend,
-                        GetSamplerBackend(settings));
+                        GetSamplerBackend(settings, sampler_params));
   ABSL_ASSIGN_OR_RETURN(const int vocabulary_size,
                         GetLoadedVocabularySizeForSessionHandoff());
   const int output_heads = *runtime_config.output_heads;
@@ -2649,7 +2661,6 @@ absl::Status LlmLiteRtCompiledModelExecutorBase::InitializeSampler(
     absl::MutexLock lock(executor_settings_mutex_);
     return executor_settings_;
   }();
-  ABSL_ASSIGN_OR_RETURN(auto sampler_backend, GetSamplerBackend(settings));
   int output_heads = 1;
   if (llm_context_->runtime_config().output_heads.has_value()) {
     output_heads = llm_context_->runtime_config().output_heads.value();
@@ -2665,6 +2676,9 @@ absl::Status LlmLiteRtCompiledModelExecutorBase::InitializeSampler(
     sampler_params.set_temperature(1.0f);
     sampler_params.set_seed(0);
   }
+  ABSL_ASSIGN_OR_RETURN(
+      auto sampler_backend,
+      GetSamplerBackend(settings, sampler_params));
   const int sampler_type = static_cast<int>(sampler_params.type());
 
   gpu_sampler_max_top_k_ = sampler_params.k();
@@ -3598,8 +3612,17 @@ LlmLiteRtCompiledModelExecutorBase::GetLoadedRuntimeIdentityProfile() const {
     return absl::FailedPreconditionError(
         "Loaded executor settings do not match the compiled backend.");
   }
-  ABSL_ASSIGN_OR_RETURN(const Backend sampler_backend,
-                        GetSamplerBackend(settings));
+  if (llm_context_ == nullptr) {
+    return absl::FailedPreconditionError(
+        "Loaded LiteRT executor has no resolved session context.");
+  }
+  ABSL_ASSIGN_OR_RETURN(
+      const Backend sampler_backend,
+      llm_context_->runtime_config().sampler_params.has_value()
+          ? GetSamplerBackend(
+                settings,
+                *llm_context_->runtime_config().sampler_params)
+          : GetSamplerBackend(settings));
   if (sampler_backend != Backend::CPU) {
     return absl::UnimplementedError(
         "Loaded runtime identity currently requires the CPU sampler.");
@@ -3632,10 +3655,10 @@ LlmLiteRtCompiledModelExecutorBase::GetLoadedRuntimeIdentityProfile() const {
         "not available.");
   }
 
-  // Validate the actual compiled decode output that the internal GREEDY
-  // sampler will consume. Session metadata cannot establish this contract:
-  // SampleLogits() receives a duplicate of this loaded buffer, and
-  // GreedyCpuSampler accepts only one packed FP16/FP32 logits row.
+  // Validate the actual compiled decode output admitted by the stronger
+  // session-handoff profile. Ordinary CPU sampling can consume a logical
+  // packed view of a strided accelerator buffer, but the current exact and
+  // handoff profile remains deliberately narrower.
   if (signatures_.output_logits.empty()) {
     return absl::FailedPreconditionError(
         "Loaded LiteRT executor has no resolved decode logits signature.");
@@ -3718,8 +3741,7 @@ LlmLiteRtCompiledModelExecutorBase::GetLoadedRuntimeIdentityProfile() const {
         "Loaded decode logits packed bytes do not exactly match the complete "
         "runtime-derived tensor frame.");
   }
-  if (llm_context_ == nullptr ||
-      !llm_context_->runtime_config().output_heads.has_value()) {
+  if (!llm_context_->runtime_config().output_heads.has_value()) {
     return absl::FailedPreconditionError(
         "Loaded LiteRT executor has no resolved output-head contract.");
   }
@@ -3934,6 +3956,8 @@ LlmLiteRtCompiledModelExecutorBase::GetLoadedRuntimeIdentityProfile() const {
   AppendRuntimeBool(compiled_settings.GetScopedProgramCacheFile() != nullptr,
                     &profile);
   AppendRuntimeBool(!compiled_settings.GetLitertDispatchLibDir().empty(),
+                    &profile);
+  AppendRuntimeBool(!compiled_settings.GetLitertRuntimeLibDir().empty(),
                     &profile);
   AppendRuntimeBool(!weight_cache_path_.empty(), &profile);
 

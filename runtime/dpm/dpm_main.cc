@@ -53,6 +53,12 @@
 
 ABSL_FLAG(std::string, model_path, "",
           "Path to the .litertlm model used by the real LiteRT-LM Engine.");
+ABSL_FLAG(std::string, backend, "cpu",
+          "Standard LiteRT-LM inference backend (for example cpu, gpu, or "
+          "npu). Backend qualification is optional for ordinary DPM.");
+ABSL_FLAG(std::string, runtime_library_dir, "",
+          "Optional directory containing standard dynamically loaded LiteRT "
+          "accelerator libraries for the requested backend.");
 ABSL_FLAG(std::string, storage_root, "",
           "Private durable root for one DPM log and replay catalog.");
 ABSL_FLAG(std::string, log_id, "", "Immutable DPM log identity.");
@@ -387,7 +393,8 @@ absl::Status PrintResult(const DPMTurnResult& result,
                          bool operation_was_committed, bool engine_was_loaded,
                          const DPMCapabilities* capabilities,
                          std::optional<Hash256> implementation_hash,
-                         absl::string_view runtime_identity_assurance) {
+                         absl::string_view runtime_identity_assurance,
+                         std::optional<Backend> configured_backend) {
   ABSL_ASSIGN_OR_RETURN(const DPMTurnReceipt* receipt,
                         FindReceipt(snapshot, result));
   nlohmann::ordered_json output = nlohmann::ordered_json::object();
@@ -403,13 +410,28 @@ absl::Status PrintResult(const DPMTurnResult& result,
 
   nlohmann::ordered_json identity = nlohmann::ordered_json::object();
   identity["model_artifact_sha256"] =
-      receipt->agent_session_identity.model_artifact_hash.ToHex();
+      receipt->agent_model_artifact_hash.ToHex();
+  identity["backend_identity_qualified"] =
+      receipt->agent_backend_identity.has_value();
+  identity["backend_identity_provenance"] =
+      receipt->agent_backend_identity.has_value()
+          ? nlohmann::ordered_json("durable-producing-execution-receipt")
+          : nlohmann::ordered_json("unavailable-or-not-attributable");
+  identity["backend_identity_required_for_ordinary_dpm"] = false;
+  identity["backend_identity_required_for_exact_output_or_capsule_restore"] =
+      true;
   identity["runtime_artifact_sha256"] =
-      receipt->agent_session_identity.runtime_artifact_hash.ToHex();
-  identity["runtime_identity_assurance_this_invocation"] =
+      receipt->agent_backend_identity.has_value()
+          ? nlohmann::ordered_json(
+                receipt->agent_backend_identity->runtime_artifact_hash.ToHex())
+          : nlohmann::ordered_json(nullptr);
+  identity["loaded_backend_identity_assurance_this_invocation"] =
       runtime_identity_assurance;
   identity["inference_profile_sha256"] =
-      receipt->agent_session_identity.inference_profile_hash.ToHex();
+      receipt->agent_backend_identity.has_value()
+          ? nlohmann::ordered_json(receipt->agent_backend_identity
+                                       ->inference_profile_hash.ToHex())
+          : nlohmann::ordered_json(nullptr);
   identity["dpm_reducer_contract_sha256"] =
       GetDeterministicDPMFactMapReducerContractHash().ToHex();
   identity["dpm_projector_config_sha256"] =
@@ -432,6 +454,10 @@ absl::Status PrintResult(const DPMTurnResult& result,
   execution["model_inference_executed_this_invocation"] =
       engine_was_loaded && !operation_was_committed &&
       result.agent_producing_session_matched_output;
+  execution["configured_model_inference_backend"] =
+      configured_backend.has_value()
+          ? nlohmann::ordered_json(GetBackendString(*configured_backend))
+          : nlohmann::ordered_json(nullptr);
   execution["agent_reused_authenticated_winner"] =
       result.agent_reused_canonical_winner;
   execution["projection_replay_mode"] =
@@ -462,7 +488,7 @@ absl::Status PrintResult(const DPMTurnResult& result,
       {"model_repackaging_required", false},
       {"dpm_model_metadata_required", false},
       {"verified_model_sha256",
-       receipt->agent_session_identity.model_artifact_hash.ToHex()},
+       receipt->agent_model_artifact_hash.ToHex()},
   };
   product["durable_log_recovery"] = {
       {"available", true},
@@ -486,9 +512,13 @@ absl::Status PrintResult(const DPMTurnResult& result,
     ABSL_ASSIGN_OR_RETURN(
         const DPMGuaranteeAvailability* capsule_restore,
         FindGuarantee(*capabilities, DPMGuarantee::kCapsuleRestore));
+    ABSL_ASSIGN_OR_RETURN(
+        const DPMGuaranteeAvailability* exact_regeneration,
+        FindGuarantee(*capabilities, DPMGuarantee::kExactRegeneration));
     product["deterministic_structured_memory"] = {
         {"available", structured_memory->available},
         {"required_for_ordinary_dpm", true},
+        {"requires_qualified_backend_identity", false},
         {"unavailable_reason", structured_memory->unavailable_reason},
     };
     product["deterministic_cpu_token_selection"] = {
@@ -496,15 +526,23 @@ absl::Status PrintResult(const DPMTurnResult& result,
         {"required_for_ordinary_dpm", false},
         {"unavailable_reason", cpu_token_selection->unavailable_reason},
     };
+    product["exact_output_regeneration"] = {
+        {"available", exact_regeneration->available},
+        {"required_for_ordinary_dpm", false},
+        {"requires_qualified_backend_identity", true},
+        {"unavailable_reason", exact_regeneration->unavailable_reason},
+    };
     product["capsule_restore"] = {
         {"available", capsule_restore->available},
         {"required_for_ordinary_dpm", false},
+        {"requires_qualified_backend_identity", true},
         {"unavailable_reason", capsule_restore->unavailable_reason},
     };
   } else {
     product["deterministic_structured_memory"] = {
         {"available", nullptr},
         {"required_for_ordinary_dpm", true},
+        {"requires_qualified_backend_identity", false},
         {"unavailable_reason", "not_observed_recovery_only"},
     };
     product["deterministic_cpu_token_selection"] = {
@@ -512,9 +550,16 @@ absl::Status PrintResult(const DPMTurnResult& result,
         {"required_for_ordinary_dpm", false},
         {"unavailable_reason", "not_observed_recovery_only"},
     };
+    product["exact_output_regeneration"] = {
+        {"available", nullptr},
+        {"required_for_ordinary_dpm", false},
+        {"requires_qualified_backend_identity", true},
+        {"unavailable_reason", "not_observed_recovery_only"},
+    };
     product["capsule_restore"] = {
         {"available", nullptr},
         {"required_for_ordinary_dpm", false},
+        {"requires_qualified_backend_identity", true},
         {"unavailable_reason", "not_observed_recovery_only"},
     };
   }
@@ -584,7 +629,7 @@ absl::Status MainHelper(int argc, char** argv) {
                        /*operation_was_committed=*/true,
                        /*engine_was_loaded=*/false,
                        /*capabilities=*/nullptr, std::nullopt,
-                       "not-observed-recovery-only");
+                       "not-observed-recovery-only", std::nullopt);
   }
 
   const std::string input = absl::GetFlag(FLAGS_input);
@@ -624,40 +669,76 @@ absl::Status MainHelper(int argc, char** argv) {
   ABSL_ASSIGN_OR_RETURN(ModelAssets model_assets,
                         ModelAssets::Create(model_path));
   ABSL_ASSIGN_OR_RETURN(
+      const Backend inference_backend,
+      GetBackendFromString(absl::GetFlag(FLAGS_backend)));
+  ABSL_ASSIGN_OR_RETURN(
       EngineSettings engine_settings,
-      EngineSettings::CreateDefault(std::move(model_assets), Backend::CPU));
+      EngineSettings::CreateDefault(std::move(model_assets),
+                                    inference_backend));
   auto& executor_settings = engine_settings.GetMutableMainExecutorSettings();
+  const std::string runtime_library_dir =
+      absl::GetFlag(FLAGS_runtime_library_dir);
+  if (!runtime_library_dir.empty()) {
+    ABSL_ASSIGN_OR_RETURN(
+        const std::filesystem::path normalized_runtime_library_dir,
+        NormalizePath(runtime_library_dir, "LiteRT runtime library directory"));
+    std::error_code directory_error;
+    const bool is_directory = std::filesystem::is_directory(
+        normalized_runtime_library_dir, directory_error);
+    if (directory_error) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "Unable to inspect --runtime_library_dir: ",
+          directory_error.message()));
+    }
+    if (!is_directory) {
+      return absl::InvalidArgumentError(
+          "--runtime_library_dir must name an existing directory.");
+    }
+    executor_settings.SetLitertRuntimeLibDir(
+        normalized_runtime_library_dir.string());
+  }
   // The current measured runtime identity deliberately refuses opaque
   // compilation-cache artifacts. Keep this demo path cache-free rather than
   // claiming an identity that omits their influence.
   executor_settings.SetCacheDir(":nocache");
   executor_settings.SetDisableWeightCache(true);
   executor_settings.SetDisableProgramCache(true);
-  ABSL_ASSIGN_OR_RETURN(CpuConfig cpu_settings,
-                        executor_settings.MutableBackendConfig<CpuConfig>());
   const int num_cpu_threads = absl::GetFlag(FLAGS_num_cpu_threads);
   if (num_cpu_threads < 0) {
     return absl::InvalidArgumentError("--num_cpu_threads cannot be negative.");
   }
-  if (num_cpu_threads > 0) {
-    cpu_settings.number_of_threads = num_cpu_threads;
+  const bool enable_ynnpack = absl::GetFlag(FLAGS_enable_ynnpack);
+  if (inference_backend == Backend::CPU) {
+    ABSL_ASSIGN_OR_RETURN(CpuConfig cpu_settings,
+                          executor_settings.MutableBackendConfig<CpuConfig>());
+    if (num_cpu_threads > 0) {
+      cpu_settings.number_of_threads = num_cpu_threads;
+    }
+    cpu_settings.enable_ynnpack = enable_ynnpack;
+    executor_settings.SetBackendConfig(cpu_settings);
+  } else if (num_cpu_threads != 0 || enable_ynnpack) {
+    return absl::InvalidArgumentError(
+        "--num_cpu_threads and --enable_ynnpack apply only to --backend=cpu.");
   }
-  cpu_settings.enable_ynnpack = absl::GetFlag(FLAGS_enable_ynnpack);
-  executor_settings.SetBackendConfig(cpu_settings);
   ABSL_ASSIGN_OR_RETURN(
       std::unique_ptr<Engine> engine,
       EngineFactory::CreateDefault(std::move(engine_settings)));
   const absl::Status strong_runtime_identity =
       engine->ValidateStrongRuntimeArtifactIdentity();
-  const absl::string_view runtime_identity_assurance =
-      strong_runtime_identity.ok() ? "kernel-validated-loaded-image"
-                                   : "reproducibility-grade-loaded-image";
   ABSL_ASSIGN_OR_RETURN(
       std::unique_ptr<EngineDPMAgentRuntime> inference_runtime,
       EngineDPMAgentRuntime::Create(engine.get(),
                                     SessionConfig::CreateDefault()));
-  const SessionHandoffIdentity runtime_identity =
-      inference_runtime->GetSessionHandoffIdentity();
+  const Hash256 model_artifact_hash =
+      inference_runtime->GetModelArtifactHash();
+  const std::optional<SessionHandoffIdentity> qualified_backend_identity =
+      inference_runtime->GetQualifiedBackendIdentity();
+  const absl::string_view runtime_identity_assurance =
+      !qualified_backend_identity.has_value()
+          ? "backend-identity-unavailable"
+          : strong_runtime_identity.ok()
+                ? "kernel-validated-loaded-image"
+                : "reproducibility-grade-loaded-image";
   ABSL_ASSIGN_OR_RETURN(
       std::unique_ptr<CanonicalWinnerDPMAgentRuntime> agent_runtime,
       CanonicalWinnerDPMAgentRuntime::Create(inference_runtime.get(),
@@ -669,7 +750,7 @@ absl::Status MainHelper(int argc, char** argv) {
   ABSL_ASSIGN_OR_RETURN(
       std::unique_ptr<DeterministicDPMFactMapProjector> projector,
       DeterministicDPMFactMapProjector::Create(
-          log.get(), catalog.get(), runtime_identity, projector_config));
+          log.get(), catalog.get(), model_artifact_hash, projector_config));
   DPMEngine dpm_engine(
       log.get(), projector.get(), agent_runtime.get(),
       /*checkpoint_repository=*/nullptr,
@@ -715,7 +796,7 @@ absl::Status MainHelper(int argc, char** argv) {
                      operation_was_committed,
                      /*engine_was_loaded=*/true, &capabilities,
                      implementation_hash,
-                     runtime_identity_assurance);
+                     runtime_identity_assurance, inference_backend);
 }
 
 }  // namespace

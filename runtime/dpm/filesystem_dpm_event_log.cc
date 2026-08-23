@@ -509,9 +509,7 @@ absl::Status AppendProjectionManifest(const DPMProjectionManifest& manifest,
   }
   AppendHash(manifest.correction_digest, output);
   AppendHash(manifest.config_hash, output);
-  AppendHash(manifest.runtime_identity.model_artifact_hash, output);
-  AppendHash(manifest.runtime_identity.runtime_artifact_hash, output);
-  AppendHash(manifest.runtime_identity.inference_profile_hash, output);
+  AppendHash(manifest.model_artifact_hash, output);
   AppendHash(manifest.request_hash, output);
   AppendHash(manifest.output_hash, output);
   output->push_back(static_cast<char>(manifest.replay_mode));
@@ -570,12 +568,7 @@ absl::StatusOr<DPMProjectionManifest> ReadProjectionManifest(
   }
   ABSL_ASSIGN_OR_RETURN(manifest.correction_digest, reader->ReadHash());
   ABSL_ASSIGN_OR_RETURN(manifest.config_hash, reader->ReadHash());
-  ABSL_ASSIGN_OR_RETURN(manifest.runtime_identity.model_artifact_hash,
-                        reader->ReadHash());
-  ABSL_ASSIGN_OR_RETURN(manifest.runtime_identity.runtime_artifact_hash,
-                        reader->ReadHash());
-  ABSL_ASSIGN_OR_RETURN(manifest.runtime_identity.inference_profile_hash,
-                        reader->ReadHash());
+  ABSL_ASSIGN_OR_RETURN(manifest.model_artifact_hash, reader->ReadHash());
   ABSL_ASSIGN_OR_RETURN(manifest.request_hash, reader->ReadHash());
   ABSL_ASSIGN_OR_RETURN(manifest.output_hash, reader->ReadHash());
   ABSL_ASSIGN_OR_RETURN(uint8_t replay_mode, reader->ReadU8());
@@ -722,6 +715,8 @@ absl::Status ValidateEvent(const DPMEvent& event,
       projection.source_event_count != prior_events.size() ||
       projection.source_prefix_hash != prior_prefix_hash ||
       projection.input_event_index != receipt.input_event_index ||
+      projection.model_artifact_hash !=
+          receipt.agent_model_artifact_hash ||
       ComputeCanonicalDPMProjectionOutputHash(receipt.projected_memory) !=
           projection.output_hash) {
     return absl::InvalidArgumentError(
@@ -760,7 +755,7 @@ absl::Status ValidateEvent(const DPMEvent& event,
         baseline.output_hash != *projection.baseline_output_hash ||
         baseline.correction_digest != expected_baseline_correction_digest ||
         baseline.config_hash != projection.config_hash ||
-        baseline.runtime_identity != projection.runtime_identity ||
+        baseline.model_artifact_hash != projection.model_artifact_hash ||
         baseline.replay_mode != projection.replay_mode ||
         baseline.exact_profile_id != projection.exact_profile_id) {
       return absl::InvalidArgumentError(
@@ -777,15 +772,23 @@ absl::Status ValidateEvent(const DPMEvent& event,
       !IsValidUtf8(receipt.projected_memory) ||
       !IsValidUtf8(receipt.canonical_agent_input) ||
       !IsValidUtf8(receipt.decision_output) ||
-      IsZeroHash(receipt.agent_session_identity.model_artifact_hash) ||
-      IsZeroHash(receipt.agent_session_identity.runtime_artifact_hash) ||
-      IsZeroHash(receipt.agent_session_identity.inference_profile_hash) ||
+      IsZeroHash(receipt.agent_model_artifact_hash) ||
       receipt.max_decision_tokens == 0 ||
       receipt.max_decision_tokens > kMaximumDPMGenerationTokens ||
       IsZeroHash(receipt.agent_request_hash) ||
       IsZeroHash(receipt.agent_transcript_hash)) {
     return absl::InvalidArgumentError(
         "DPM turn receipt is missing reconstruction data.");
+  }
+  if (receipt.agent_backend_identity.has_value() &&
+      (IsZeroHash(receipt.agent_backend_identity->model_artifact_hash) ||
+       IsZeroHash(receipt.agent_backend_identity->runtime_artifact_hash) ||
+       IsZeroHash(receipt.agent_backend_identity->inference_profile_hash) ||
+       receipt.agent_backend_identity->model_artifact_hash !=
+           receipt.agent_model_artifact_hash)) {
+    return absl::InvalidArgumentError(
+        "DPM turn receipt has an incomplete or mismatched optional backend "
+        "identity.");
   }
   if (receipt.decision_token_ids.size() > receipt.max_decision_tokens) {
     return absl::InvalidArgumentError(
@@ -832,9 +835,13 @@ absl::StatusOr<std::string> EncodeEventCanonical(const DPMEvent& event) {
   AppendU64(receipt.response_event_index, &bytes);
   ABSL_RETURN_IF_ERROR(
       AppendProjectionManifest(receipt.projection_manifest, &bytes));
-  AppendHash(receipt.agent_session_identity.model_artifact_hash, &bytes);
-  AppendHash(receipt.agent_session_identity.runtime_artifact_hash, &bytes);
-  AppendHash(receipt.agent_session_identity.inference_profile_hash, &bytes);
+  AppendHash(receipt.agent_model_artifact_hash, &bytes);
+  bytes.push_back(receipt.agent_backend_identity.has_value() ? 1 : 0);
+  if (receipt.agent_backend_identity.has_value()) {
+    AppendHash(receipt.agent_backend_identity->model_artifact_hash, &bytes);
+    AppendHash(receipt.agent_backend_identity->runtime_artifact_hash, &bytes);
+    AppendHash(receipt.agent_backend_identity->inference_profile_hash, &bytes);
+  }
   AppendU32(receipt.max_decision_tokens, &bytes);
   AppendHash(receipt.agent_request_hash, &bytes);
   bytes.push_back(static_cast<char>(receipt.agent_replay_mode));
@@ -969,12 +976,24 @@ absl::StatusOr<DPMEvent> DecodeEventCanonical(absl::string_view bytes) {
     ABSL_ASSIGN_OR_RETURN(receipt.response_event_index, reader.ReadU64());
     ABSL_ASSIGN_OR_RETURN(receipt.projection_manifest,
                           ReadProjectionManifest(&reader));
-    ABSL_ASSIGN_OR_RETURN(receipt.agent_session_identity.model_artifact_hash,
+    ABSL_ASSIGN_OR_RETURN(receipt.agent_model_artifact_hash,
                           reader.ReadHash());
-    ABSL_ASSIGN_OR_RETURN(receipt.agent_session_identity.runtime_artifact_hash,
-                          reader.ReadHash());
-    ABSL_ASSIGN_OR_RETURN(receipt.agent_session_identity.inference_profile_hash,
-                          reader.ReadHash());
+    ABSL_ASSIGN_OR_RETURN(uint8_t has_agent_backend_identity,
+                          reader.ReadU8());
+    if (has_agent_backend_identity > 1) {
+      return absl::DataLossError(
+          "Non-canonical DPM agent backend-identity-presence flag.");
+    }
+    if (has_agent_backend_identity == 1) {
+      SessionHandoffIdentity backend_identity;
+      ABSL_ASSIGN_OR_RETURN(backend_identity.model_artifact_hash,
+                            reader.ReadHash());
+      ABSL_ASSIGN_OR_RETURN(backend_identity.runtime_artifact_hash,
+                            reader.ReadHash());
+      ABSL_ASSIGN_OR_RETURN(backend_identity.inference_profile_hash,
+                            reader.ReadHash());
+      receipt.agent_backend_identity = backend_identity;
+    }
     ABSL_ASSIGN_OR_RETURN(receipt.max_decision_tokens, reader.ReadU32());
     ABSL_ASSIGN_OR_RETURN(receipt.agent_request_hash, reader.ReadHash());
     ABSL_ASSIGN_OR_RETURN(uint8_t agent_replay_mode, reader.ReadU8());

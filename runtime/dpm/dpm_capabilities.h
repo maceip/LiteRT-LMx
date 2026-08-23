@@ -70,7 +70,10 @@ enum class DPMRestrictedFeature : uint8_t {
   kAudioOrVisionState = 2,
   kPendingEmbeddings = 3,
   kMtpOrSpeculativeDecode = 4,
-  kExternalOrGpuSampling = 5,
+  // This is the logits-sampling implementation, not the model-inference
+  // delegate. A GPU/Metal/NPU model backend remains compatible with the
+  // separately pinned CPU sampler used by the current DPM agent path.
+  kExternalOrAcceleratorSampling = 5,
   kGraphCallbacks = 6,
   kBenchmarkProfilingOrLogitsDebugCallbacks = 7,
   kLogitsProcessorsConstraintsOrTokenSuppression = 8,
@@ -96,7 +99,14 @@ Hash256 GetDPMRestrictedFeatureContractHash();
 struct DPMStageCapabilities {
   DPMCapabilityStage stage = DPMCapabilityStage::kProjection;
   DPMReplayMode replay_mode = DPMReplayMode::kCanonicalWinnerReplay;
-  SessionHandoffIdentity runtime_identity;
+  // Required for every ordinary DPM path and independent of the selected
+  // inference backend.
+  Hash256 model_artifact_hash;
+  // Recorded when the loaded backend can measure a complete model,
+  // runtime/delegate, and resolved-profile identity. Absence does not disable
+  // structured memory or WinnerReplay, but ExactRegeneration and
+  // CapsuleRestore must require it.
+  std::optional<SessionHandoffIdentity> qualified_backend_identity;
 
   // Stage-specific product properties. Structured-memory reduction belongs
   // only to projection; model token selection belongs only to agent decision.
@@ -115,7 +125,7 @@ struct DPMStageCapabilities {
 // Validates the complete disjoint stage contract. WinnerReplay must not carry
 // exact identities. ExactRegeneration must carry a canonical Engine-derived
 // profile and a current nonzero admission record, and the profile must own the
-// reported runtime identity.
+// reported qualified backend identity.
 absl::Status ValidateDPMStageCapabilities(
     const DPMStageCapabilities& capabilities);
 

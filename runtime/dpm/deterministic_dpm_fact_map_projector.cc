@@ -34,7 +34,6 @@
 #include "runtime/dpm/dpm_replay_executor.h"
 #include "runtime/dpm/dpm_replay_mode.h"
 #include "runtime/dpm/fresh_worker_protocol.h"
-#include "runtime/engine/session_handoff.h"
 #include "runtime/platform/hash/hasher.h"
 #include "runtime/platform/hash/sha256_hasher.h"
 
@@ -91,13 +90,11 @@ Hash256 Sha256(absl::string_view bytes) {
   return hasher.Finalize();
 }
 
-absl::Status ValidateRuntimeIdentity(const SessionHandoffIdentity& identity) {
-  if (IsZeroHash(identity.model_artifact_hash) ||
-      IsZeroHash(identity.runtime_artifact_hash) ||
-      IsZeroHash(identity.inference_profile_hash)) {
+absl::Status ValidateModelArtifactHash(const Hash256& model_artifact_hash) {
+  if (IsZeroHash(model_artifact_hash)) {
     return absl::FailedPreconditionError(
-        "Deterministic DPM fact-map projection requires a complete loaded "
-        "Engine identity.");
+        "Deterministic DPM fact-map projection requires a verified model "
+        "artifact.");
   }
   return absl::OkStatus();
 }
@@ -159,7 +156,7 @@ absl::Status ValidateSnapshotShape(const DPMLogSnapshot& snapshot) {
 absl::StatusOr<std::string> BuildCanonicalReducerPayload(
     const DPMLogSnapshot& snapshot, uint64_t input_event_index,
     const Hash256& correction_digest, const Hash256& config_hash,
-    const SessionHandoffIdentity& runtime_identity,
+    const Hash256& model_artifact_hash,
     const Hash256& implementation_artifact_hash) {
   ABSL_RETURN_IF_ERROR(ValidateSnapshotShape(snapshot));
   if (input_event_index + 1 != snapshot.events.size() ||
@@ -189,9 +186,7 @@ absl::StatusOr<std::string> BuildCanonicalReducerPayload(
   AppendHash(correction_digest, &payload);
   AppendHash(config_hash, &payload);
   AppendHash(implementation_artifact_hash, &payload);
-  AppendHash(runtime_identity.model_artifact_hash, &payload);
-  AppendHash(runtime_identity.runtime_artifact_hash, &payload);
-  AppendHash(runtime_identity.inference_profile_hash, &payload);
+  AppendHash(model_artifact_hash, &payload);
   AppendFrame(rendered_events, &payload);
   if (payload.size() > kMaximumFreshWorkerRequestPayloadBytes) {
     return absl::ResourceExhaustedError(
@@ -209,23 +204,15 @@ Hash256 ComputeReducerRequestHash(absl::string_view canonical_payload) {
 }
 
 Hash256 ComputeReducerEvidenceHash(
-    const SessionHandoffIdentity& runtime_identity,
+    const Hash256& model_artifact_hash,
     const Hash256& replay_request_hash, const Hash256& config_hash,
     absl::string_view canonical_output) {
   Sha256Hasher hasher;
   hasher.Update(kReducerEvidenceDomain);
   hasher.Update(
       absl::string_view(reinterpret_cast<const char*>(
-                            runtime_identity.model_artifact_hash.bytes.data()),
-                        runtime_identity.model_artifact_hash.bytes.size()));
-  hasher.Update(absl::string_view(
-      reinterpret_cast<const char*>(
-          runtime_identity.runtime_artifact_hash.bytes.data()),
-      runtime_identity.runtime_artifact_hash.bytes.size()));
-  hasher.Update(absl::string_view(
-      reinterpret_cast<const char*>(
-          runtime_identity.inference_profile_hash.bytes.data()),
-      runtime_identity.inference_profile_hash.bytes.size()));
+                            model_artifact_hash.bytes.data()),
+                        model_artifact_hash.bytes.size()));
   hasher.Update(absl::string_view(
       reinterpret_cast<const char*>(replay_request_hash.bytes.data()),
       replay_request_hash.bytes.size()));
@@ -248,23 +235,23 @@ class DeterministicReductionInvocation final
   DeterministicReductionInvocation(
       const DPMLogSnapshot* snapshot,
       const DeterministicDPMFactMapProjectorConfig* config,
-      const SessionHandoffIdentity* runtime_identity,
+      const Hash256* model_artifact_hash,
       const Hash256* config_hash, const DPMCanonicalReplayRequest* expected,
       const std::string* canonical_output)
       : snapshot_(snapshot),
         config_(config),
-        runtime_identity_(runtime_identity),
+        model_artifact_hash_(model_artifact_hash),
         config_hash_(config_hash),
         expected_(expected),
         canonical_output_(canonical_output) {}
 
-  const SessionHandoffIdentity& GetRuntimeIdentity() const override {
-    return *runtime_identity_;
+  const Hash256& GetModelArtifactHash() const override {
+    return *model_artifact_hash_;
   }
 
   absl::Status ValidateSupport(DPMReplayStage expected_stage) const override {
     if (expected_stage != DPMReplayStage::kProjection || snapshot_ == nullptr ||
-        config_ == nullptr || runtime_identity_ == nullptr ||
+        config_ == nullptr || model_artifact_hash_ == nullptr ||
         config_hash_ == nullptr || expected_ == nullptr ||
         canonical_output_ == nullptr || canonical_output_->empty()) {
       return absl::InvalidArgumentError(
@@ -273,7 +260,7 @@ class DeterministicReductionInvocation final
     }
     ABSL_RETURN_IF_ERROR(ValidateSnapshotShape(*snapshot_));
     ABSL_RETURN_IF_ERROR(ValidateConfig(*config_));
-    return ValidateRuntimeIdentity(*runtime_identity_);
+    return ValidateModelArtifactHash(*model_artifact_hash_);
   }
 
   absl::StatusOr<CanonicalWinnerGeneratedCandidate> Generate(
@@ -294,15 +281,16 @@ class DeterministicReductionInvocation final
     return CanonicalWinnerGeneratedCandidate{
         .canonical_output = *canonical_output_,
         .execution_evidence_hash =
-            ComputeReducerEvidenceHash(*runtime_identity_, replay_request_hash,
-                                       *config_hash_, *canonical_output_),
+            ComputeReducerEvidenceHash(*model_artifact_hash_,
+                                       replay_request_hash, *config_hash_,
+                                       *canonical_output_),
     };
   }
 
  private:
   const DPMLogSnapshot* const snapshot_;
   const DeterministicDPMFactMapProjectorConfig* const config_;
-  const SessionHandoffIdentity* const runtime_identity_;
+  const Hash256* const model_artifact_hash_;
   const Hash256* const config_hash_;
   const DPMCanonicalReplayRequest* const expected_;
   const std::string* const canonical_output_;
@@ -343,20 +331,20 @@ absl::StatusOr<std::unique_ptr<DeterministicDPMFactMapProjector>>
 DeterministicDPMFactMapProjector::Create(
     DPMEventLog* authoritative_log,
     CanonicalWinnerReplayCatalog* replay_catalog,
-    SessionHandoffIdentity runtime_identity,
+    Hash256 model_artifact_hash,
     DeterministicDPMFactMapProjectorConfig config) {
   if (authoritative_log == nullptr || replay_catalog == nullptr) {
     return absl::InvalidArgumentError(
         "Deterministic DPM fact-map projection requires an authoritative log "
         "and replay catalog.");
   }
-  ABSL_RETURN_IF_ERROR(ValidateRuntimeIdentity(runtime_identity));
+  ABSL_RETURN_IF_ERROR(ValidateModelArtifactHash(model_artifact_hash));
   ABSL_ASSIGN_OR_RETURN(
       const Hash256 config_hash,
       ComputeDeterministicDPMFactMapProjectorConfigHash(config));
   auto projector = std::unique_ptr<DeterministicDPMFactMapProjector>(
       new DeterministicDPMFactMapProjector(authoritative_log, replay_catalog,
-                                           runtime_identity, config,
+                                           model_artifact_hash, config,
                                            config_hash));
   ABSL_RETURN_IF_ERROR(projector->ValidateSupport());
   return projector;
@@ -367,7 +355,7 @@ absl::Status DeterministicDPMFactMapProjector::ValidateSupport() const {
     return absl::FailedPreconditionError(
         "Deterministic DPM fact-map projector lost its authoritative log.");
   }
-  ABSL_RETURN_IF_ERROR(ValidateRuntimeIdentity(runtime_identity_));
+  ABSL_RETURN_IF_ERROR(ValidateModelArtifactHash(model_artifact_hash_));
   ABSL_RETURN_IF_ERROR(ValidateConfig(config_));
   ABSL_ASSIGN_OR_RETURN(
       const Hash256 current_hash,
@@ -392,7 +380,7 @@ DeterministicDPMFactMapProjector::GetCapabilities() const {
   DPMStageCapabilities capabilities{
       .stage = DPMCapabilityStage::kProjection,
       .replay_mode = DPMReplayMode::kCanonicalWinnerReplay,
-      .runtime_identity = runtime_identity_,
+      .model_artifact_hash = model_artifact_hash_,
       .deterministic_structured_memory = true,
       .max_output_tokens = config_.replay_token_bound,
   };
@@ -467,7 +455,7 @@ absl::StatusOr<DPMProjectionOutcome> DeterministicDPMFactMapProjector::Project(
       std::string canonical_payload,
       BuildCanonicalReducerPayload(
           snapshot, request.input_event_index, correction_digest, config_hash_,
-          runtime_identity_, config_.implementation_artifact_hash));
+          model_artifact_hash_, config_.implementation_artifact_hash));
   const Hash256 reducer_request_hash =
       ComputeReducerRequestHash(canonical_payload);
   DPMCanonicalReplayRequest replay_request{
@@ -479,17 +467,18 @@ absl::StatusOr<DPMProjectionOutcome> DeterministicDPMFactMapProjector::Project(
   ABSL_ASSIGN_OR_RETURN(const Hash256 expected_replay_request_hash,
                         ComputeDPMCanonicalReplayRequestHash(replay_request));
   DeterministicReductionInvocation invocation(
-      &snapshot, &config_, &runtime_identity_, &config_hash_, &replay_request,
+      &snapshot, &config_, &model_artifact_hash_, &config_hash_,
+      &replay_request,
       &deterministic_memory);
   ABSL_ASSIGN_OR_RETURN(CanonicalWinnerReplayExecution execution,
                         replay_executor_.Run(replay_request, &invocation));
   if (execution.mode != DPMReplayMode::kCanonicalWinnerReplay ||
-      execution.runtime_identity != runtime_identity_ ||
+      execution.model_artifact_hash != model_artifact_hash_ ||
       execution.canonical_request_hash != expected_replay_request_hash ||
       execution.canonical_output_hash != Sha256(execution.canonical_output) ||
       IsZeroHash(execution.execution_evidence_hash)) {
     return absl::DataLossError(
-        "Deterministic DPM fact-map replay returned another request, runtime, "
+        "Deterministic DPM fact-map replay returned another request, model, "
         "or output identity.");
   }
   ABSL_ASSIGN_OR_RETURN(
@@ -512,7 +501,7 @@ absl::StatusOr<DPMProjectionOutcome> DeterministicDPMFactMapProjector::Project(
       .event_range_start = 0,
       .correction_digest = correction_digest,
       .config_hash = config_hash_,
-      .runtime_identity = runtime_identity_,
+      .model_artifact_hash = model_artifact_hash_,
       .request_hash = reducer_request_hash,
       .output_hash =
           ComputeCanonicalDPMProjectionOutputHash(execution.canonical_output),

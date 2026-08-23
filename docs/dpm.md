@@ -6,6 +6,12 @@ DPM's baseline product contract is:
 > verifies its identity, loads it through the standard LiteRT-LM engine, and
 > provides deterministic structured memory outside the model.
 
+Its backend contract is:
+
+> Any standard LiteRT-LM backend capable of ordinary text inference can use
+> DPM structured memory. Backend-specific identity is recorded when available
+> and required only for stronger exact-output or capsule-restoration claims.
+
 DPM does not store memory in model weights or tokenizer vocabulary. The model
 receives ordinary text containing the canonical projected memory and the
 current request. The durable authority is the DPM event log and deterministic
@@ -14,10 +20,12 @@ reducer.
 ## What is deterministic
 
 For identical canonical event-log bytes, the same reducer contract and
-configuration, and the same bound artifact identities, the structured-memory
-projection is byte-identical. Each committed turn binds that state to the exact
-model, runtime, inference profile, projection manifest, agent request, token
-IDs, and evidence hashes used for the turn.
+configuration, and the same verified model artifact, the structured-memory
+projection is byte-identical. Each committed turn always binds that state to
+the model hash, projection manifest, agent request, token IDs, and evidence
+hashes. When the producing execution can be attributed to a backend that
+qualifies them, the receipt additionally records the loaded runtime/delegate
+and resolved inference-profile hashes.
 
 This does not assert that every arbitrary model generation will independently
 regenerate byte-for-byte across different runtimes or machines. DPM reports
@@ -25,13 +33,41 @@ that stronger output capability separately.
 
 | Capability | Requirement | Blocks ordinary DPM? |
 | --- | --- | --- |
-| Deterministic structured memory | Normal text-capable `.litertlm` inference plus the canonical DPM log and reducer | Yes; this is the baseline |
-| Deterministic CPU token selection | Compatible logits and the pinned CPU GREEDY sampler | No; required only for a corresponding exact-output claim |
-| Fast capsule restoration | Fully representable and authenticated transient model/runtime session state | No; optional optimization |
+| Deterministic structured memory | Normal text-capable `.litertlm` inference, a verified model hash, and the canonical DPM log and reducer | Yes; this is the baseline |
+| Deterministic CPU token selection | Compatible logits and the pinned CPU GREEDY sampler | No; this is separate from the model's CPU/GPU/NPU delegate |
+| Exact-output regeneration | Qualified runtime/delegate and inference-profile identity plus exact-profile admission | No; stronger optional claim |
+| Fast capsule restoration | Qualified backend identity plus fully representable and authenticated transient session state | No; optional optimization |
 
 The runtime emits these as separate `product_capabilities` in every normal
 `dpm_main` result. An unavailable capsule capability cannot make the ordinary
 structured-memory capability unavailable.
+
+## Backend independence
+
+The main model-inference delegate and the sampler are not the same thing. The
+current agent path uses a deterministic CPU GREEDY sampler for token selection;
+that does not force model prefill and decode onto the CPU. `dpm_main` passes
+`--backend=cpu`, `--backend=gpu`, or `--backend=npu` through the standard
+LiteRT-LM `EngineSettings` path.
+
+When an accelerator is distributed as a dynamic library rather than linked
+into the host, `--runtime_library_dir=/path/to/litert-libraries` passes that
+directory to LiteRT's standard accelerator registry. DPM does not load or
+interpret the delegate itself.
+
+Ordinary DPM requires the engine's backend-independent model-artifact hash. If
+the loaded delegate cannot provide a complete runtime/profile identity, DPM
+uses ordinary `Session::RunPrefill` and `Session::RunDecode`, records that the
+backend identity is unqualified, and continues to provide durable structured
+memory and canonical WinnerReplay. It does not ask that session to export or
+restore transient state.
+
+If a complete producing-backend identity is available, DPM records it as
+execution provenance. A catalog replay does not misattribute an older winner
+to the backend merely loaded by the replaying invocation. Exact-output
+regeneration and capsule restoration additionally require a qualified identity
+and their own evidence/admission checks. A missing backend identity therefore
+removes only those stronger claims.
 
 ## Architecture
 
@@ -47,7 +83,8 @@ DPM runtime adapter
           +-- canonical event log
           +-- deterministic structured reducer
           +-- canonical memory serialization
-          +-- model/runtime/profile identity
+          +-- required model identity
+          +-- optional backend/profile identity
           +-- durable result receipts
 ```
 
@@ -130,8 +167,21 @@ bazelisk build \
 
 bazelisk run //runtime/dpm:gemma4_stock_model_acceptance_test -- \
   --model_path=/absolute/path/to/gemma-4-E2B-it.litertlm \
-  --dpm_binary="$PWD/bazel-bin/runtime/dpm/dpm_main"
+  --dpm_binary="$PWD/bazel-bin/runtime/dpm/dpm_main" \
+  --backend=cpu
 ```
+
+The runner also accepts another standard LiteRT-LM backend, such as
+`--backend=gpu`, when that backend can load and execute the published model on
+the host. A passing CPU run is not evidence of physical GPU or NPU execution;
+each backend claim requires its own run, and the result reports
+`execution.configured_model_inference_backend`.
+
+To exercise one durable log across two delegates, use (for example)
+`--backend=cpu --recall_backend=gpu`. The fact turns then run on CPU and the
+recall turns run on GPU in both independent stores. This is still conditional
+on the ordinary LiteRT-LM distribution providing a compatible GPU backend; it
+does not make DPM itself responsible for accelerator packaging.
 
 The large published model is deliberately a manual integration input rather
 than a repository test fixture.

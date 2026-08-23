@@ -57,6 +57,16 @@ struct LibDirResult {
   bool from_settings = false;
 };
 
+void PopulateRuntimeLibraryOptions(
+    const ExecutorSettingsBase& main_executor_settings,
+    std::vector<EnvironmentOptions::Option>& env_options) {
+  if (!main_executor_settings.GetLitertRuntimeLibDir().empty()) {
+    env_options.push_back(::litert::EnvironmentOptions::Option{
+        ::litert::EnvironmentOptions::Tag::kRuntimeLibraryDir,
+        main_executor_settings.GetLitertRuntimeLibDir().c_str()});
+  }
+}
+
 LibDirResult ResolveLibraryDir(
     const ExecutorSettingsBase& main_executor_settings) {
   std::string library_dir;
@@ -154,6 +164,7 @@ absl::StatusOr<OwnedEnvironment> CreateEnvironment(
     }
   }
 
+  PopulateRuntimeLibraryOptions(main_executor_settings, env_options);
   PopulateNpuOptions(backend, engine_settings.GetVisionExecutorSettings(),
                      engine_settings.GetAudioExecutorSettings(),
                      main_executor_settings, env_options);
@@ -178,6 +189,7 @@ absl::StatusOr<OwnedEnvironment> CreateEnvironment(
   std::vector<EnvironmentOptions::Option> env_options;
   auto helper = std::make_unique<MagicNumberConfigsHelper>();
 
+  PopulateRuntimeLibraryOptions(main_executor_settings, env_options);
   PopulateNpuOptions(backend, engine_settings.GetVisionExecutorSettings(),
                      engine_settings.GetAudioExecutorSettings(),
                      main_executor_settings, env_options);

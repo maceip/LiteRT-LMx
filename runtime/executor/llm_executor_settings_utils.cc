@@ -64,6 +64,23 @@ absl::StatusOr<Backend> GetSamplerBackend(
   return sampler_backend;
 }
 
+absl::StatusOr<Backend> GetSamplerBackend(
+    const LlmExecutorSettings& executor_settings,
+    const proto::SamplerParameters& sampler_params) {
+  switch (sampler_params.backend()) {
+    case proto::SamplerParameters::CPU:
+      return Backend::CPU;
+    case proto::SamplerParameters::GPU:
+      return Backend::GPU;
+    case proto::SamplerParameters::UNSPECIFIED:
+      return GetSamplerBackend(executor_settings);
+    default:
+      return absl::InvalidArgumentError(absl::StrCat(
+          "Unsupported session sampler backend: ",
+          proto::SamplerParameters::Backend_Name(sampler_params.backend())));
+  }
+}
+
 absl::StatusOr<litert::Options> CreateCompilationOptions(
     const LlmExecutorSettings& executor_settings,
     const ActivationDataType& activation_data_type,

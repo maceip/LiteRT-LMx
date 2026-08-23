@@ -195,8 +195,7 @@ class EngineAdvancedImpl : public Engine {
 
   const Tokenizer& GetTokenizer() const override { return *tokenizer_; }
 
-  absl::StatusOr<SessionHandoffIdentity> ResolveSessionHandoffIdentity(
-      const SessionConfig& session_config) const override {
+  absl::StatusOr<Hash256> GetModelArtifactHash() const override {
     if (model_artifact_hash_ == Hash256{}) {
       return absl::FailedPreconditionError(
           "The exact retained model artifact was not measurable.");
@@ -208,13 +207,14 @@ class EngineAdvancedImpl : public Engine {
       return absl::FailedPreconditionError(
           "The retained model resources are unavailable.");
     }
-    // Full hashing is deliberately confined to initialization and post-load
-    // admission: repeating a multi-GB digest on every DPM turn would make the
-    // product path unusable. Later checks reject descriptor-size drift, or
-    // mapped-extent drift when a caller supplied only a mapping. The retained
-    // source must remain unmodified for the complete Engine lifetime; this is
-    // a cooperative invariant, not hostile-alias protection.
     ABSL_RETURN_IF_ERROR(litert_model_resources_->VerifyModelArtifactSize());
+    return model_artifact_hash_;
+  }
+
+  absl::StatusOr<SessionHandoffIdentity> ResolveSessionHandoffIdentity(
+      const SessionConfig& session_config) const override {
+    ABSL_ASSIGN_OR_RETURN(const Hash256 model_artifact_hash,
+                          GetModelArtifactHash());
     if (!loaded_runtime_identity_.ok()) {
       return loaded_runtime_identity_.status();
     }
@@ -236,7 +236,7 @@ class EngineAdvancedImpl : public Engine {
           "The resolved inference profile hash is zero.");
     }
     return SessionHandoffIdentity{
-        .model_artifact_hash = model_artifact_hash_,
+        .model_artifact_hash = model_artifact_hash,
         .runtime_artifact_hash =
             loaded_runtime_identity_->runtime_artifact_hash,
         .inference_profile_hash = inference_profile_hash,

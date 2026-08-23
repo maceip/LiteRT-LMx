@@ -106,6 +106,8 @@ absl::Status ValidateDPMConfig(const SessionConfig& config) {
         "DPM agent generation does not support inherited or requested token "
         "suppression.");
   }
+  // This is the small logits-selection step only. It is deliberately
+  // independent of the Engine's main CPU/GPU/NPU inference backend.
   if (config.GetSamplerBackend() != Backend::CPU) {
     return absl::FailedPreconditionError(
         "DPM agent runtime did not resolve the CPU sampler backend.");
@@ -179,6 +181,58 @@ bool IsValidUtf8(const std::string& text) {
     }
   }
   return true;
+}
+
+absl::Status ExecuteOrdinaryPrefill(
+    Engine* engine, Engine::Session* session,
+    const std::vector<DPMAgentGenerationRequest::PrefillChunk>& chunks) {
+  if (engine == nullptr || session == nullptr || chunks.empty()) {
+    return absl::InvalidArgumentError(
+        "Ordinary DPM prefill requires a loaded Engine, live session, and "
+        "canonical chunks.");
+  }
+  const int vocabulary_size = engine->GetTokenizer().GetVocabSize();
+  if (vocabulary_size <= 0) {
+    return absl::FailedPreconditionError(
+        "Ordinary DPM prefill tokenizer has no measurable vocabulary.");
+  }
+  for (const DPMAgentGenerationRequest::PrefillChunk& chunk : chunks) {
+    std::vector<InputData> contents;
+    switch (chunk.encoding) {
+      case DPMAgentGenerationRequest::PrefillChunk::Encoding::kUtf8Text:
+        if (chunk.text.empty() || !chunk.token_ids.empty() ||
+            !IsValidUtf8(chunk.text)) {
+          return absl::InvalidArgumentError(
+              "Ordinary DPM text prefill chunk is empty, non-UTF-8, or "
+              "also contains token IDs.");
+        }
+        contents.emplace_back(InputText(std::string(chunk.text)));
+        break;
+      case DPMAgentGenerationRequest::PrefillChunk::Encoding::kTokenIds: {
+        if (!chunk.text.empty() || chunk.token_ids.empty()) {
+          return absl::InvalidArgumentError(
+              "Ordinary DPM token prefill chunk is empty or also contains "
+              "text.");
+        }
+        for (int token_id : chunk.token_ids) {
+          if (token_id < 0 || token_id >= vocabulary_size) {
+            return absl::InvalidArgumentError(
+                "Ordinary DPM token prefill contains an out-of-range ID.");
+          }
+        }
+        ABSL_ASSIGN_OR_RETURN(
+            auto token_buffer,
+            support::Tokenizer::TokenIdsToTensorBuffer(chunk.token_ids));
+        contents.emplace_back(InputText(std::move(token_buffer)));
+        break;
+      }
+      default:
+        return absl::InvalidArgumentError(
+            "Ordinary DPM prefill chunk has an unknown encoding.");
+    }
+    ABSL_RETURN_IF_ERROR(session->RunPrefill(contents));
+  }
+  return absl::OkStatus();
 }
 
 bool HasSameStateWitnessAdmissionAuthority(
@@ -573,12 +627,32 @@ EngineDPMAgentRuntime::CreateInternal(
       session_config.MaybeUpdateAndValidate(engine->GetEngineSettings()));
   ABSL_RETURN_IF_ERROR(ValidateDPMConfig(session_config));
 
-  ABSL_ASSIGN_OR_RETURN(SessionHandoffIdentity authoritative_identity,
-      engine->ResolveSessionHandoffIdentity(session_config));
-  if (expected_identity.has_value() &&
-      *expected_identity != authoritative_identity) {
+  ABSL_ASSIGN_OR_RETURN(const Hash256 model_artifact_hash,
+                        engine->GetModelArtifactHash());
+  absl::StatusOr<SessionHandoffIdentity> resolved_backend_identity =
+      engine->ResolveSessionHandoffIdentity(session_config);
+  std::optional<SessionHandoffIdentity> qualified_backend_identity;
+  if (resolved_backend_identity.ok()) {
+    if (resolved_backend_identity->model_artifact_hash !=
+        model_artifact_hash) {
+      return absl::DataLossError(
+          "DPM agent backend identity belongs to another model artifact.");
+    }
+    qualified_backend_identity = *resolved_backend_identity;
+  }
+  if (expected_identity.has_value()) {
+    if (!qualified_backend_identity.has_value() ||
+        *expected_identity != *qualified_backend_identity) {
+      return absl::FailedPreconditionError(
+          "DPM agent identity assertion does not match a qualified identity "
+          "from the loaded Engine.");
+    }
+  }
+  if (capsule_restore_admission.has_value() &&
+      !qualified_backend_identity.has_value()) {
     return absl::FailedPreconditionError(
-        "DPM agent identity assertion does not match the loaded Engine.");
+        "CapsuleRestore requires a qualified backend identity: " +
+        std::string(resolved_backend_identity.status().message()));
   }
 
   std::optional<AuthenticatedCapsuleRestoreAdmission> initial_admission;
@@ -587,10 +661,10 @@ EngineDPMAgentRuntime::CreateInternal(
         AuthenticatedCapsuleRestoreAdmission admission,
         ResolveAuthenticatedCapsuleRestoreAdmission(
             engine, session_config, *capsule_restore_admission));
-    if (admission.profile.session_identity != authoritative_identity ||
-        admission.capability.session_identity != authoritative_identity ||
+    if (admission.profile.session_identity != *qualified_backend_identity ||
+        admission.capability.session_identity != *qualified_backend_identity ||
         admission.operational_coverage.runtime_derived_session_identity !=
-            authoritative_identity ||
+            *qualified_backend_identity ||
         admission.operational_coverage.runtime_derived_profile !=
             admission.profile ||
         admission.operational_coverage.runtime_derived_capability !=
@@ -606,7 +680,8 @@ EngineDPMAgentRuntime::CreateInternal(
 
   auto runtime =
       std::unique_ptr<EngineDPMAgentRuntime>(new EngineDPMAgentRuntime(
-          engine, std::move(session_config), authoritative_identity,
+          engine, std::move(session_config), model_artifact_hash,
+          std::move(qualified_backend_identity),
           std::move(capsule_restore_admission), std::move(initial_admission)));
   ABSL_RETURN_IF_ERROR(runtime->ValidateRuntimeSupport());
   if (runtime->capsule_restore_admission_.has_value()) {
@@ -622,12 +697,21 @@ absl::Status EngineDPMAgentRuntime::ValidateRuntimeSupport() const {
   }
   ABSL_RETURN_IF_ERROR(ValidateDPMEngineSettings(engine_->GetEngineSettings()));
   ABSL_RETURN_IF_ERROR(ValidateDPMConfig(resolved_session_config_));
-  ABSL_ASSIGN_OR_RETURN(
-      const SessionHandoffIdentity current_identity,
-      engine_->ResolveSessionHandoffIdentity(resolved_session_config_));
-  if (current_identity != session_handoff_identity_) {
+  ABSL_ASSIGN_OR_RETURN(const Hash256 current_model_artifact_hash,
+                        engine_->GetModelArtifactHash());
+  if (current_model_artifact_hash != model_artifact_hash_) {
     return absl::FailedPreconditionError(
-        "Loaded Engine identity changed after DPM agent admission.");
+        "Loaded Engine model identity changed after DPM agent admission.");
+  }
+  if (qualified_backend_identity_.has_value()) {
+    ABSL_ASSIGN_OR_RETURN(
+        const SessionHandoffIdentity current_identity,
+        engine_->ResolveSessionHandoffIdentity(resolved_session_config_));
+    if (current_identity != *qualified_backend_identity_) {
+      return absl::FailedPreconditionError(
+          "Loaded Engine backend identity changed after DPM agent "
+          "admission.");
+    }
   }
   if (capsule_restore_admission_.has_value() !=
       initial_capsule_restore_admission_.has_value()) {
@@ -684,10 +768,11 @@ EngineDPMAgentRuntime::ResolveCurrentCapsuleRestoreAdmission() const {
           engine_, resolved_session_config_, *capsule_restore_admission_));
   if (!HasSameStateWitnessAdmissionAuthority(
           current, *initial_capsule_restore_admission_) ||
-      current.profile.session_identity != session_handoff_identity_ ||
-      current.capability.session_identity != session_handoff_identity_ ||
+      !qualified_backend_identity_.has_value() ||
+      current.profile.session_identity != *qualified_backend_identity_ ||
+      current.capability.session_identity != *qualified_backend_identity_ ||
       current.operational_coverage.runtime_derived_session_identity !=
-          session_handoff_identity_) {
+          *qualified_backend_identity_) {
     return absl::AbortedError(
         "Authenticated CapsuleRestore authority changed after live-runtime "
         "construction.");
@@ -710,11 +795,13 @@ EngineDPMAgentRuntime::GetAuthenticatedCapsuleRestoreAdmission() const {
 absl::Status EngineDPMAgentRuntime::ValidateSession(
     const Engine::Session& session) const {
   ABSL_RETURN_IF_ERROR(ValidateDPMConfig(session.GetSessionConfig()));
-  ABSL_ASSIGN_OR_RETURN(SessionHandoffIdentity session_identity,
-                        session.GetSessionHandoffIdentity());
-  if (session_identity != session_handoff_identity_) {
-    return absl::FailedPreconditionError(
-        "DPM agent session identity differs from its loaded runtime.");
+  if (qualified_backend_identity_.has_value()) {
+    ABSL_ASSIGN_OR_RETURN(SessionHandoffIdentity session_identity,
+                          session.GetSessionHandoffIdentity());
+    if (session_identity != *qualified_backend_identity_) {
+      return absl::FailedPreconditionError(
+          "DPM agent session identity differs from its loaded runtime.");
+    }
   }
   return absl::OkStatus();
 }
@@ -723,6 +810,10 @@ absl::Status EngineDPMAgentRuntime::ProbeSessionHandoffSupport() const {
   if (engine_ == nullptr) {
     return absl::FailedPreconditionError(
         "DPM agent runtime has lost its loaded Engine.");
+  }
+  if (!qualified_backend_identity_.has_value()) {
+    return absl::FailedPreconditionError(
+        "DPM session handoff requires a qualified backend identity.");
   }
 
   ABSL_ASSIGN_OR_RETURN(std::unique_ptr<Engine::Session> source,
@@ -738,7 +829,7 @@ absl::Status EngineDPMAgentRuntime::ProbeSessionHandoffSupport() const {
   SessionHandoffOptions options;
   options.key_id = "litert-lm-dpm-probe";
   options.authentication_key = "0123456789abcdef0123456789abcdef";
-  options.expected_identity = session_handoff_identity_;
+  options.expected_identity = *qualified_backend_identity_;
 
   std::string envelope;
   StringByteSink sink(&envelope);
@@ -848,22 +939,40 @@ absl::StatusOr<DPMAgentGenerationOutcome> EngineDPMAgentRuntime::Generate(
     start.restore_checkpoint_id = request.restore_checkpoint_id;
     start.restored_state_witness = request.restored_state_witness;
   }
-  ABSL_ASSIGN_OR_RETURN(DPMPreparedPrefillPlan prepared_prefill_plan,
-      PrepareDPMEnginePrefillPlan(
-          engine_, session, request.canonical_prefill_chunks,
-          request.logical_agent_request_hash, start));
+  std::optional<DPMPreparedPrefillPlan> prepared_prefill_plan;
+  if (qualified_backend_identity_.has_value()) {
+    ABSL_ASSIGN_OR_RETURN(
+        DPMPreparedPrefillPlan plan,
+        PrepareDPMEnginePrefillPlan(
+            engine_, session, request.canonical_prefill_chunks,
+            request.logical_agent_request_hash, start));
+    prepared_prefill_plan = std::move(plan);
+  } else {
+    if (is_restore || has_authority || has_operation) {
+      return absl::FailedPreconditionError(
+          "An unqualified ordinary-inference backend cannot restore a "
+          "session capsule.");
+    }
+    ABSL_RETURN_IF_ERROR(ExecuteOrdinaryPrefill(
+        engine_, session, request.canonical_prefill_chunks));
+  }
 
   std::optional<CapsuleRestoreEvidence> capsule_restore_evidence;
   if (operation_authority.has_value() && is_restore) {
+    if (!prepared_prefill_plan.has_value()) {
+      return absl::InternalError(
+          "CapsuleRestore execution lost its qualified prefill plan.");
+    }
     ABSL_RETURN_IF_ERROR(ValidateCapsuleRestorePreparedShape(
-        *capsule_canonical_chunks, prepared_prefill_plan, *operation_authority,
+        *capsule_canonical_chunks, *prepared_prefill_plan,
+        *operation_authority,
         request.max_output_tokens));
     ABSL_ASSIGN_OR_RETURN(
         capsule_restore_evidence,
         BuildAndValidateCapsuleRestoreEvidence(
             *request.capsule_restore_operation, *request.restore_checkpoint_id,
             *request.restored_state_witness, *capsule_canonical_chunks,
-            prepared_prefill_plan, request.max_output_tokens));
+            *prepared_prefill_plan, request.max_output_tokens));
     ABSL_ASSIGN_OR_RETURN(
         const AuthenticatedCapsuleRestoreAdmission before_execute_authority,
         ResolveCurrentCapsuleRestoreAdmission());
@@ -879,8 +988,10 @@ absl::StatusOr<DPMAgentGenerationOutcome> EngineDPMAgentRuntime::Generate(
 
   // Every capture/authority/endpoint/target/shape join above is
   // complete before the first model-visible prefill call executes.
-  ABSL_RETURN_IF_ERROR(ExecuteDPMEnginePrefillPlan(
-      session, prepared_prefill_plan, request.restored_state_witness));
+  if (prepared_prefill_plan.has_value()) {
+    ABSL_RETURN_IF_ERROR(ExecuteDPMEnginePrefillPlan(
+        session, *prepared_prefill_plan, request.restored_state_witness));
+  }
 
   const int vocabulary_size = engine_->GetTokenizer().GetVocabSize();
   if (vocabulary_size <= 0) {

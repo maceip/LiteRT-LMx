@@ -262,6 +262,26 @@ TEST(LiteRtUtilTest, CreatetEnvironment_CPUGPUFirst_ExcludesNPUOptions) {
 #endif
 }
 
+TEST(LiteRtUtilTest, CreateEnvironment_UsesConfiguredRuntimeLibraryDirectory) {
+  auto model_assets = ModelAssets::Create(TestTaskPath());
+  ASSERT_OK(model_assets);
+  auto settings = EngineSettings::CreateDefault(*model_assets, Backend::GPU);
+  ASSERT_OK(settings);
+  settings->GetMutableMainExecutorSettings().SetLitertRuntimeLibDir(
+      "/private/litert-accelerators");
+
+  FakeModelResources fake_resources;
+  auto environment = CreateEnvironment(*settings, &fake_resources);
+  ASSERT_OK(environment);
+  auto options = environment->env.GetOptions();
+  ASSERT_TRUE(options.HasValue());
+  auto runtime_library_dir =
+      options->GetOption(EnvironmentOptions::Tag::kRuntimeLibraryDir);
+  ASSERT_TRUE(runtime_library_dir.HasValue());
+  EXPECT_EQ(std::string(std::get<const char*>(*runtime_library_dir)),
+            "/private/litert-accelerators");
+}
+
 TEST(LiteRtUtilTest, GetEnvironment_NPUFirst_IncludesNPUOptions) {
   std::string task_path =
       (std::filesystem::path(::testing::SrcDir()) /

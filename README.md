@@ -13,8 +13,22 @@ identity, and performs inference through the standard LiteRT-LM engine. A
 canonical event log and deterministic reducer own the structured memory, which
 is serialized into ordinary model-visible text for each request.
 
+The backend contract is equally narrow:
+
+> Any standard LiteRT-LM backend capable of ordinary text inference can use
+> DPM structured memory. Backend-specific identity is recorded when available
+> and required only for stronger exact-output or capsule-restoration claims.
+
+The model-inference backend and the sampler backend are separate settings. The
+current DPM agent pins the small logits-selection step to the CPU GREEDY
+sampler, but the model itself may execute through a compatible CPU, GPU, or NPU
+delegate. DPM receipts always bind the verified model hash. They bind the
+runtime/delegate and resolved inference-profile hashes only when the producing
+execution can be attributed to a backend that qualifies those values.
+
 Given identical canonical log bytes, reducer contract and configuration, and
-bound artifact identities, the projected structured memory is byte-identical.
+the same verified model artifact, the projected structured memory is
+byte-identical regardless of the selected compatible inference backend.
 Committed results can be recovered from the durable log without inference and,
 in recover-only mode, without loading the model.
 
@@ -23,8 +37,10 @@ model/runtime can faithfully serialize and authenticate all transient state,
 DPM may restore that state and prefill only the remaining suffix. Otherwise it
 reconstructs memory from the log, creates a fresh LiteRT-LM session, and
 prefills the complete canonical transcript. Capsule support therefore does not
-gate ordinary durable memory, and the baseline does not promise that every
-model call avoids recomputation.
+gate ordinary durable memory. Exact-output regeneration likewise requires a
+qualified backend/profile identity and separate admission. The baseline does
+not promise either exact regeneration on another execution or that every model
+call avoids recomputation.
 
 ## this repository
 

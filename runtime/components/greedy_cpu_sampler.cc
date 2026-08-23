@@ -85,11 +85,6 @@ absl::StatusOr<GreedyInputShape> ValidateInputTensor(
     return absl::InvalidArgumentError(
         "GREEDY sampler logits must have FP32 or FP16 element type.");
   }
-  if (tensor_type.Layout().HasStrides()) {
-    return absl::UnimplementedError(
-        "GREEDY sampler does not support explicitly strided logits.");
-  }
-
   const auto dimensions = tensor_type.Layout().Dimensions();
   int vocab_size = 0;
   if (dimensions.size() == 2 && sequence_size == 1) {
@@ -181,6 +176,10 @@ absl::Status ValidateOutputTensor(const TensorBuffer& tensor,
 
 absl::StatusOr<std::vector<float>> ReadLogits(
     const TensorBuffer& logits_tensor, ElementType element_type) {
+  // TensorBuffer's read lock exposes the logical packed bytes even when the
+  // underlying GPU allocation has explicit strides or padding. Reading
+  // through the public lock API therefore keeps CPU sampling independent of
+  // the model delegate's physical tensor layout.
   if (element_type == ElementType::Float32) {
     LITERT_ASSIGN_OR_RETURN(auto logits,
                             CopyFromTensorBuffer<float>(logits_tensor));

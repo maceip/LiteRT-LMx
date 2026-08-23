@@ -25,7 +25,6 @@
 #include "absl/status/statusor.h"  // from @com_google_absl
 #include "absl/strings/string_view.h"  // from @com_google_absl
 #include "runtime/dpm/dpm_replay_mode.h"
-#include "runtime/engine/session_handoff.h"
 #include "runtime/platform/hash/hasher.h"
 
 namespace litert::lm {
@@ -34,21 +33,22 @@ inline constexpr size_t kMaximumCanonicalReplayContractBytes = 16 * 1024;
 inline constexpr size_t kMaximumCanonicalReplayOutputBytes =
     size_t{64} * 1024 * 1024;
 
-// One model-visible request under one runtime identity. Production adapters
-// must copy this identity from the loaded Engine and treat any caller-provided
-// identity as an assertion before constructing the key. This storage primitive
-// validates and authenticates the identity but cannot prove its provenance.
+// One model-visible request under one verified model artifact. The selected
+// CPU/GPU/NPU delegate is deliberately absent: backend identity is execution
+// provenance, not part of ordinary structured-memory or WinnerReplay
+// admission. ExactRegeneration and CapsuleRestore carry their stricter
+// SessionHandoffIdentity in their separate evidence records.
 // The canonical request bytes remain outside the catalog; only their SHA-256
 // is used as the request key.
 struct CanonicalReplayKey {
   DPMReplayStage stage = DPMReplayStage::kProjection;
-  SessionHandoffIdentity runtime_identity;
+  Hash256 model_artifact_hash;
   Hash256 canonical_request_hash;
   std::string request_contract;
 
   bool operator==(const CanonicalReplayKey& other) const {
     return stage == other.stage &&
-           runtime_identity == other.runtime_identity &&
+           model_artifact_hash == other.model_artifact_hash &&
            canonical_request_hash == other.canonical_request_hash &&
            request_contract == other.request_contract;
   }
@@ -66,9 +66,9 @@ struct CanonicalReplayCandidate {
 };
 
 // Durable authenticated winner. The HMAC covers every field except the tag
-// itself, including the exact output bytes and asserted runtime identity. The
-// production adapter must already have checked that assertion against its
-// loaded Engine before publication.
+// itself, including the exact output bytes and verified model identity. The
+// production adapter must already have obtained that identity from its loaded
+// Engine before publication.
 struct CanonicalReplayWinner {
   CanonicalReplayKey key;
   std::string canonical_output;

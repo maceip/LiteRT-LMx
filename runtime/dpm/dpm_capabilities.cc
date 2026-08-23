@@ -46,9 +46,9 @@ constexpr std::array<DPMFeatureRestriction, 11> kRestrictions = {{
     {DPMRestrictedFeature::kMtpOrSpeculativeDecode,
      kProjection | kAgent | kExact | kCapsule,
      "mtp_or_speculative_decode"},
-    {DPMRestrictedFeature::kExternalOrGpuSampling,
+    {DPMRestrictedFeature::kExternalOrAcceleratorSampling,
      kProjection | kAgent | kExact | kCapsule,
-     "external_or_gpu_sampling"},
+     "external_or_accelerator_sampling"},
     {DPMRestrictedFeature::kGraphCallbacks,
      kProjection | kAgent | kExact | kCapsule, "graph_callbacks"},
     {DPMRestrictedFeature::kBenchmarkProfilingOrLogitsDebugCallbacks,
@@ -68,8 +68,7 @@ constexpr std::array<DPMFeatureRestriction, 11> kRestrictions = {{
 
 bool IsZeroHash(const Hash256& hash) { return hash == Hash256{}; }
 
-absl::Status ValidateRuntimeIdentity(
-    const SessionHandoffIdentity& identity) {
+absl::Status ValidateRuntimeIdentity(const SessionHandoffIdentity& identity) {
   if (IsZeroHash(identity.model_artifact_hash) ||
       IsZeroHash(identity.runtime_artifact_hash) ||
       IsZeroHash(identity.inference_profile_hash)) {
@@ -121,7 +120,19 @@ absl::Status ValidateDPMStageCapabilities(
           "DPM stage capability names an unknown stage.");
   }
   ABSL_RETURN_IF_ERROR(ValidateDPMReplayMode(capabilities.replay_mode));
-  ABSL_RETURN_IF_ERROR(ValidateRuntimeIdentity(capabilities.runtime_identity));
+  if (IsZeroHash(capabilities.model_artifact_hash)) {
+    return absl::FailedPreconditionError(
+        "DPM stage capability has no verified model artifact identity.");
+  }
+  if (capabilities.qualified_backend_identity.has_value()) {
+    ABSL_RETURN_IF_ERROR(
+        ValidateRuntimeIdentity(*capabilities.qualified_backend_identity));
+    if (capabilities.qualified_backend_identity->model_artifact_hash !=
+        capabilities.model_artifact_hash) {
+      return absl::FailedPreconditionError(
+          "DPM stage backend identity belongs to another model artifact.");
+    }
+  }
   if (capabilities.stage == DPMCapabilityStage::kProjection &&
       capabilities.deterministic_cpu_token_selection) {
     return absl::FailedPreconditionError(
@@ -151,6 +162,7 @@ absl::Status ValidateDPMStageCapabilities(
       break;
     case DPMReplayMode::kExactRegeneration:
       if (!has_profile || !has_admission ||
+          !capabilities.qualified_backend_identity.has_value() ||
           IsZeroHash(*capabilities.exact_profile_admission_record_id)) {
         return absl::FailedPreconditionError(
             "ExactRegeneration stage capability requires a complete profile "
@@ -159,7 +171,7 @@ absl::Status ValidateDPMStageCapabilities(
       ABSL_RETURN_IF_ERROR(
           ValidateExactLiteRtProfile(*capabilities.exact_profile));
       if (capabilities.exact_profile->session_identity !=
-          capabilities.runtime_identity) {
+          *capabilities.qualified_backend_identity) {
         return absl::FailedPreconditionError(
             "ExactRegeneration stage profile does not own the reported "
             "runtime identity.");

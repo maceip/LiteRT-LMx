@@ -1115,6 +1115,8 @@ TEST(SessionConfigTest,
   // When the user explicitly sets the sampler backend during engine creation,
   // the sampler backend from metadata should not overwrite it.
   EXPECT_EQ(session_config.GetSamplerBackend(), Backend::CPU);
+  EXPECT_EQ(session_config.GetSamplerParams().backend(),
+            proto::SamplerParameters::CPU);
 }
 
 TEST(SessionConfigTest, MaybeUpdateAndValidateSuppressTokensFromMetadata) {

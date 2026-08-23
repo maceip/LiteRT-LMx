@@ -439,7 +439,8 @@ CanonicalWinnerDPMProjectionRuntime::GetCapabilities() const {
   DPMStageCapabilities capabilities{
       .stage = DPMCapabilityStage::kProjection,
       .replay_mode = DPMReplayMode::kCanonicalWinnerReplay,
-      .runtime_identity = runtime_identity_,
+      .model_artifact_hash = runtime_identity_.model_artifact_hash,
+      .qualified_backend_identity = runtime_identity_,
       .max_output_tokens = config_.max_output_tokens,
   };
   ABSL_RETURN_IF_ERROR(ValidateDPMStageCapabilities(capabilities));
@@ -541,7 +542,7 @@ CanonicalWinnerDPMProjectionRuntime::Generate(
       CanonicalizeDPMProjectionOutput(replay.canonical_output,
                                       request.source_event_count, config_));
   if (replay.mode != DPMReplayMode::kCanonicalWinnerReplay ||
-      replay.runtime_identity != runtime_identity_ ||
+      replay.model_artifact_hash != runtime_identity_.model_artifact_hash ||
       replay.canonical_request_hash != expected_replay_request_hash ||
       replay.canonical_output_hash != Sha256(replay.canonical_output) ||
       IsZeroHash(replay.execution_evidence_hash) ||
@@ -636,7 +637,9 @@ ExactRegenerationDPMProjectionRuntime::GetCapabilities() const {
   DPMStageCapabilities capabilities{
       .stage = DPMCapabilityStage::kProjection,
       .replay_mode = DPMReplayMode::kExactRegeneration,
-      .runtime_identity = derived_profile_.session_identity,
+      .model_artifact_hash =
+          derived_profile_.session_identity.model_artifact_hash,
+      .qualified_backend_identity = derived_profile_.session_identity,
       .exact_profile = derived_profile_,
       .exact_profile_admission_record_id = current_admission_record_id,
       .max_output_tokens = config_.max_output_tokens,

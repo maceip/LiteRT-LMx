@@ -34,14 +34,23 @@ DPMStageCapabilities ValidCapabilities(DPMCapabilityStage stage) {
   return DPMStageCapabilities{
       .stage = stage,
       .replay_mode = DPMReplayMode::kCanonicalWinnerReplay,
-      .runtime_identity =
-          SessionHandoffIdentity{
-              .model_artifact_hash = Digest("model"),
-              .runtime_artifact_hash = Digest("runtime"),
-              .inference_profile_hash = Digest("profile"),
-          },
+      .model_artifact_hash = Digest("model"),
       .max_output_tokens = 32,
   };
+}
+
+TEST(DPMCapabilitiesTest,
+     WinnerReplayDoesNotRequireQualifiedBackendIdentity) {
+  DPMStageCapabilities capabilities =
+      ValidCapabilities(DPMCapabilityStage::kAgentDecision);
+  EXPECT_TRUE(ValidateDPMStageCapabilities(capabilities).ok());
+
+  capabilities.qualified_backend_identity = SessionHandoffIdentity{
+      .model_artifact_hash = capabilities.model_artifact_hash,
+      .runtime_artifact_hash = Digest("runtime"),
+      .inference_profile_hash = Digest("profile"),
+  };
+  EXPECT_TRUE(ValidateDPMStageCapabilities(capabilities).ok());
 }
 
 TEST(DPMCapabilitiesTest, ProductPropertiesRemainStageSpecific) {

@@ -178,8 +178,13 @@ class DPMAgentRuntime {
  public:
   virtual ~DPMAgentRuntime() = default;
 
-  // This identity is owned by the loaded runtime, not supplied by DPM callers.
-  virtual const SessionHandoffIdentity& GetSessionHandoffIdentity() const = 0;
+  // The model artifact identity is required for ordinary inference and is
+  // independent of the selected execution backend.
+  virtual const Hash256& GetModelArtifactHash() const = 0;
+  // Complete backend/profile identity is optional for ordinary inference and
+  // required only by exact-output and capsule-restoration paths.
+  virtual std::optional<SessionHandoffIdentity> GetQualifiedBackendIdentity()
+      const = 0;
   // Read-only generation preflight. This is deliberately separate from
   // capsule support so WinnerReplay capability discovery can revalidate the
   // loaded Engine without requiring handoff support.
