@@ -70,6 +70,9 @@ code, pre { font-family: var(--font-mono); }
   padding: .12em .38em;
   font-size: .875em;
   color: var(--fg);
+  /* Runtime identifiers are long and have no break opportunities, so on a
+     narrow column they would otherwise widen the whole document. */
+  overflow-wrap: anywhere;
 }
 .skip {
   position: absolute; left: -9999px; top: 0; z-index: 100;
@@ -386,6 +389,14 @@ pre code { background: none; padding: 0; font-size: inherit; }
   .header-tabs { display: none; }
   .lang-select { display: none; }
 }
+/* The brand label and header actions are all non-shrinking, so below this
+   width the row cannot fit and would widen the document. */
+@media (max-width: 400px) {
+  .header-row { padding: 0 12px; gap: 8px; }
+  .brand-text { display: none; }
+  .theme-toggle { padding: 6px; }
+}
+
 @media (max-width: 860px) {
   .hamburger { display: block; }
   .layout { grid-template-columns: minmax(0, 1fr); }

@@ -67,7 +67,7 @@
           <a class="nav-item sub current" href="#content" aria-current="page">In practice</a>
           <a class="nav-item sub" href="#scenario-repro">Reproducibility</a>
           <a class="nav-item sub" href="#scenario-handoff">Shift handoff</a>
-          <a class="nav-item sub" href="#scenario-correction">Corrections</a>
+          <a class="nav-item sub" href="#scenario-verify">Verify without the model</a>
           <a class="nav-item sub" href="./benchmarks.html">Benchmarks</a>
           <a class="nav-item sub" href="#surface">Runtime surface</a>
         </div>
@@ -217,38 +217,38 @@
       </div>
     </section>
 
-    <!-- ==================== 03 · CORRECTION ==================== -->
-    <section class="scenario" id="scenario-correction" data-scene="correction">
+    <!-- ==================== 03 · VERIFY WITHOUT THE MODEL ==================== -->
+    <section class="scenario" id="scenario-verify" data-scene="verify">
       <div class="scenario-intro">
         <div class="eyebrow">Scenario 03 · Assurance</div>
-        <h2>Something recorded early turns out to be wrong</h2>
-        <p>At turn 12 an analyst attributed a beacon to <code>FIN-JUMP-01</code>. At turn 31 threat intel comes
-        back: that host was a decommissioned print server, and the beacon was something else. Everything the
-        agent concluded downstream leaned on the bad attribution.</p>
+        <h2>Proving what happened, without the model</h2>
+        <p>Six weeks later, post-incident review reaches turn 38 of <code>IR-2291</code> — the turn where the
+        agent recommended isolating a production host. The reviewer is working on a laptop. There is no GPU on
+        it, and the multi-gigabyte model file was never theirs to have.</p>
       </div>
 
       <div class="stage-wrap">
         <div class="stage">
           <div class="stage-head">
-            <div class="run-label"><span class="dot"></span><span id="correction-caption">Turn 12 — indicator recorded</span></div>
-            <div class="progress"><i data-progress="correction"></i></div>
+            <div class="run-label"><span class="dot"></span><span id="verify-caption">Six weeks later</span></div>
+            <div class="progress"><i data-progress="verify"></i></div>
           </div>
           <div class="panes">
             <div class="pane pane-stock">
               <div class="pane-head">
                 <span class="pane-badge stock">Stock LiteRT-LM</span>
-                <span class="pane-model">retraction by hand</span>
+                <span class="pane-model">saved transcript</span>
               </div>
-              <div class="chat" data-chat="correction-left"></div>
-              <div class="pane-foot" data-foot="correction-left"></div>
+              <div class="chat" data-chat="verify-left"></div>
+              <div class="pane-foot" data-foot="verify-left"></div>
             </div>
             <div class="pane pane-dpm">
               <div class="pane-head">
                 <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
-                <span class="pane-model">correction event</span>
+                <span class="pane-model">--recover_only</span>
               </div>
-              <div class="chat" data-chat="correction-right"></div>
-              <div class="pane-foot" data-foot="correction-right"></div>
+              <div class="chat" data-chat="verify-right"></div>
+              <div class="pane-foot" data-foot="verify-right"></div>
             </div>
           </div>
         </div>
@@ -256,14 +256,18 @@
 
       <div class="takeaway">
         <h3>What changed</h3>
-        <p>Correcting the control means telling the agent it was wrong and hoping the correction outweighs the
-        original in context. The bad indicator stays in the transcript, and nothing marks which later conclusions
-        depended on it.</p>
-        <p>DPM records a correction as an event of its own. The fact is retracted with the event that retracted
-        it, and the <b>correction lineage digest</b> advances. That digest deliberately ignores ordinary turns, so
-        it changes only when a correction lands — and when it does, every projection descended from the old
-        lineage is invalidated rather than left standing. The question <em>what else rested on this?</em> has an
-        answer the runtime computes instead of an analyst reconstructing it.</p>
+        <p>On the left, the only artifact is whatever text someone thought to save. Checking it means re-running
+        the prompt, which needs the model, the hardware, and the same runtime — and even then produces a fresh
+        answer rather than the one under review.</p>
+        <p><code>--recover_only</code> takes a different path through <code>dpm_main</code> entirely: it returns
+        before the model is loaded, constructs the engine with no agent runtime and no projection provider, and
+        recovers the committed operation from the log. It reports
+        <code>litert_engine_loaded_this_invocation: false</code> and
+        <code>model_inference_executed_this_invocation: false</code>, alongside the request and transcript
+        hashes.</p>
+        <p>That is the practical shape of the guarantee: <b>you do not need the model to establish what the model
+        said.</b> The people who most often need to check — reviewers, auditors, counsel — are exactly the people
+        least likely to have a copy of the weights.</p>
       </div>
     </section>
 
@@ -276,8 +280,7 @@
       <tbody>
         <tr><td><code>filesystem_dpm_event_log</code></td><td>Durable append-only event log backing receipts and correction epochs.</td><td>All three</td></tr>
         <tr><td><code>canonical_replay_catalog</code></td><td>Create-once catalog mapping a canonical request key to a single authenticated output.</td><td>Scenario 01</td></tr>
-        <tr><td><code>deterministic_dpm_fact_map_projector</code></td><td>Projects structured memory from the canonical log under a fixed reducer contract.</td><td>Scenario 02, 03</td></tr>
-        <tr><td><code>correction_digest</code></td><td>Correction lineage that ignores ordinary turns and invalidates descendants when a correction lands. Library surface — not wired.</td><td>Scenario 03</td></tr>
+        <tr><td><code>deterministic_dpm_fact_map_projector</code></td><td>Projects structured memory from the canonical log under a fixed reducer contract.</td><td>Scenario 02</td></tr>
         <tr><td><code>dpm_engine</code></td><td>Runs a turn; returns a committed operation via <code>RecoverCommittedTurn</code> before any inference.</td><td>Scenario 01</td></tr>
         <tr><td><code>dpm_replay_mode</code></td><td>Keeps canonical winner replay and exact regeneration on disjoint authority paths.</td><td>Scenario 01</td></tr>
         <tr><td><code>dpm_receipt_validation</code></td><td>Validates replay, execution, and checkpoint provenance on every receipt read path.</td><td>Scenario 01</td></tr>
@@ -312,11 +315,11 @@
     </div>
 
     <footer class="page-foot">
-      <p>The scenario transcripts are illustrative — written for this page, not captured from a run. Commands,
-      flag names, and artifact names are the ones the runtime uses. Scenario 03 exercises correction lineage and
-      fact retraction, which exist in <code>runtime/dpm</code> but are not reachable from the
-      <code>dpm_main</code> entry point; the same is true of session checkpoint capsules and exact regeneration,
-      marked accordingly in the table above.</p>
+      <p>The scenario transcripts are illustrative — written for this page, not captured from a run. The
+      commands, flag names, and reported fields are the ones the runtime uses, and all three scenarios stay
+      inside what the <code>dpm_main</code> entry point performs. Session checkpoint capsules, exact
+      regeneration, and correction lineage exist in <code>runtime/dpm</code> but no shipped entry point wires
+      them; they are marked as such in the table above.</p>
       <p>A fork of <a href="https://github.com/google-ai-edge/LiteRT-LM">google-ai-edge/LiteRT-LM</a>. Not
       affiliated with or endorsed by Google.</p>
     </footer>
@@ -327,7 +330,7 @@
     <div class="toc-title">On this page</div>
     <a href="#scenario-repro">01 · Reproducibility</a>
     <a href="#scenario-handoff">02 · Shift handoff</a>
-    <a href="#scenario-correction">03 · Corrections</a>
+    <a href="#scenario-verify">03 · Verify without the model</a>
     <a href="./benchmarks.html">Benchmarks</a>
     <a href="#surface">Runtime surface</a>
     <a href="#next">Next steps</a>

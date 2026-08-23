@@ -214,46 +214,41 @@
       ]
     },
 
-    /* =========================== 03 · CORRECTION ======================== */
-    correction: {
+    /* ==================== 03 · VERIFY WITHOUT THE MODEL ================= */
+    verify: {
       left: [
-        caption('Turn 12 — indicator recorded'),
+        caption('Six weeks later — post-incident review'),
         pause(500),
-        sys('analyst: FIN-JUMP-01 is beaconing'),
-        pause(1200),
-        caption('Turn 31 — intel says the attribution was wrong'),
-        pause(600),
         sync(1),
-        user('Correction: FIN-JUMP-01 was a decommissioned print server. Disregard the ' +
-             'beaconing attribution from turn 12.'),
+        user('Turn 38 recommended isolating a production host. Show me that this was the output.'),
         pause(700),
-        bot('Understood — removing FIN-JUMP-01 from the beaconing set. Remaining indicators: ' +
-            'FIN-APP-04 service account reuse, FIN-SQL-02 auth spike.'),
+        sys('available artifacts: transcript.txt'),
         pause(500),
-        sys('turn 12 still reads "FIN-JUMP-01 is beaconing"'),
-        chip('correction competes with the original', 'bad'),
-        chip('no record of what depended on it', 'bad'),
-        caption('The bad indicator is contradicted, not retracted'),
+        bot('The saved transcript records the recommendation. To check it I would need to run the ' +
+            'prompt again.'),
+        pause(600),
+        sys('$ litert-lm run gemma-4-E4B-it.litertlm\nerror: model file not found on this machine'),
+        chip('no model, no GPU, no check', 'bad'),
+        pause(600),
+        sys('# and on a machine that has them, the re-run answers fresh'),
+        chip('a re-run is a new answer, not the old one', 'bad'),
+        caption('The transcript is a file someone saved'),
         pause(2600)
       ],
       right: [
-        caption('Turn 12 — indicator recorded'),
+        caption('Six weeks later — post-incident review'),
         pause(500),
-        sys('--fact_id=host.fin-jump-01 --fact_value="beaconing 09:44"'),
-        pause(1200),
-        caption('Turn 31 — intel says the attribution was wrong'),
-        pause(600),
         sync(1),
-        user('Correction: FIN-JUMP-01 was a decommissioned print server. Disregard the ' +
-             'beaconing attribution from turn 12.'),
+        user('Turn 38 recommended isolating a production host. Show me that this was the output.'),
         pause(700),
-        bot('Recorded as a correction. FIN-JUMP-01 is retracted from the fact map as of this ' +
-            'event. Two later conclusions were projected from the old lineage and no longer ' +
-            'stand: the turn-19 scope expansion and the turn-24 containment recommendation.'),
-        chip('fact retracted, not overwritten', 'good'),
-        chip('descendants invalidated', 'good'),
-        term('event kind                    correction\nhost.fin-jump-01  retracted_at  31\ncorrection lineage digest       advanced'),
-        caption('The runtime answers what else rested on this'),
+        sys('$ dpm_main --storage_root=./dpm --log_id=soc --case_id=ir-2291 \\\n    --operation_id=turn-38 --recover_only          # no --model_path'),
+        pause(700),
+        bot('Isolate FIN-SQL-02. The service account observed on FIN-APP-04 authenticated there ' +
+            'at 11:02, and the auth spike at 10:15 has no matching change record.'),
+        chip('recovered without loading a model', 'good'),
+        chip('agent_transcript_sha256 41be…c07f', 'good'),
+        term('committed_log_recovery                     true\nlitert_engine_loaded_this_invocation       false\nmodel_inference_executed_this_invocation  false'),
+        caption('You do not need the model to establish what the model said'),
         pause(2600)
       ]
     }
