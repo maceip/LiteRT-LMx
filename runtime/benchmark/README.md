@@ -40,13 +40,13 @@ The full run repeats six checkpoints:
 
 Every required recall must return `Ada Lovelace`. DPM must reproduce the exact
 request, structured memory, output bytes, and exact processed token IDs in
-independent stores. The stock probe must produce the same output bytes at every
-measured checkpoint. Its ordinary incremental session owns its intervening
-generated history, so incidental wording differences on unmeasured filler turns
-are counted in the receipt rather than misreported as performance failures.
-Cross-arm token comparison removes only a configured terminal stop-token suffix
-because DPM's processed-history API includes that stop token while stock
-LiteRT-LM's `Responses` API omits it.
+independent stores. The stock probe must recall the same required fact at every
+recall checkpoint. Its ordinary incremental session owns its generated history,
+so wording can legitimately differ from DPM on filler and remember turns; those
+differences are counted in the receipt rather than misreported as performance
+failures. When output bytes do match exactly, cross-arm token comparison removes
+only a configured terminal stop-token suffix because DPM's processed-history
+API includes that stop token while stock LiteRT-LM's `Responses` API omits it.
 
 The receipt reports, per checkpoint:
 

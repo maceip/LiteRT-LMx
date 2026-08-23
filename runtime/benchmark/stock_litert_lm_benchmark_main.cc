@@ -79,6 +79,20 @@ double Milliseconds(MonotonicClock::time_point start,
   return std::chrono::duration<double, std::milli>(end - start).count();
 }
 
+std::string TrimAsciiWhitespace(std::string value) {
+  while (!value.empty() && (value.back() == ' ' || value.back() == '\n' ||
+                            value.back() == '\r' || value.back() == '\t')) {
+    value.pop_back();
+  }
+  size_t start = 0;
+  while (start < value.size() &&
+         (value[start] == ' ' || value[start] == '\n' || value[start] == '\r' ||
+          value[start] == '\t')) {
+    ++start;
+  }
+  return value.substr(start);
+}
+
 absl::StatusOr<std::string> ReadExactFile(const std::filesystem::path& path) {
   if (path.empty()) {
     return absl::InvalidArgumentError("--input_prompt_file is required.");
@@ -302,6 +316,8 @@ absl::Status RunMemoryWorkload(Engine* engine, Backend backend,
             !turn["expected_output"].is_string() ||
             !turn.contains("dpm_exact_token_ids") ||
             !turn["dpm_exact_token_ids"].is_array() ||
+            !turn.contains("require_anchor_recall") ||
+            !turn["require_anchor_recall"].is_boolean() ||
             !turn.contains("measure_cell_id") ||
             !(turn["measure_cell_id"].is_null() ||
               turn["measure_cell_id"].is_string())) {
@@ -326,9 +342,13 @@ absl::Status RunMemoryWorkload(Engine* engine, Backend backend,
           if (!output_matches_dpm) ++unmeasured_output_divergences;
           continue;
         }
-        if (!output_matches_dpm) {
+        const bool required_recall_correct =
+            !turn["require_anchor_recall"].get<bool>() ||
+            TrimAsciiWhitespace(execution.output) ==
+                TrimAsciiWhitespace(turn["expected_output"].get<std::string>());
+        if (!required_recall_correct) {
           return absl::DataLossError(absl::StrCat(
-              "Stock incremental output diverged from DPM at measured cell ",
+              "Stock incremental memory recall was incorrect at measured cell ",
               turn["measure_cell_id"].get<std::string>(), "."));
         }
         nlohmann::ordered_json sample = {
@@ -348,6 +368,8 @@ absl::Status RunMemoryWorkload(Engine* engine, Backend backend,
             {"stock_scenario_session_create_ms", session_create_ms},
             {"stock_scenario_cumulative_ms", scenario_cumulative_ms},
             {"decision_output", execution.output},
+            {"output_bytes_equal_dpm_workload", output_matches_dpm},
+            {"required_recall_correct", required_recall_correct},
             {"stock_response_token_ids", execution.token_ids},
             {"dpm_exact_token_ids", turn["dpm_exact_token_ids"]},
         };
@@ -393,7 +415,8 @@ absl::Status RunMemoryWorkload(Engine* engine, Backend backend,
        }},
       {"verification",
        {
-           {"all_measured_output_bytes_equal_dpm_workload", true},
+           {"all_required_memory_recalls_correct", true},
+           {"measured_output_bytes_required_to_match", false},
            {"unmeasured_filler_outputs_required_to_match", false},
            {"ordinary_stateful_incremental_session", true},
        }},

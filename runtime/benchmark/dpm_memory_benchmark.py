@@ -317,10 +317,9 @@ def validate_stock_receipt(
   verification = receipt.get("verification")
   require(
       isinstance(verification, dict)
-      and verification.get("all_measured_output_bytes_equal_dpm_workload")
-      is True
+      and verification.get("all_required_memory_recalls_correct") is True
       and verification.get("ordinary_stateful_incremental_session") is True,
-      "Stock probe failed output parity or did not use an incremental session.",
+      "Stock probe failed memory recall or did not use an incremental session.",
   )
   samples = receipt.get("samples")
   require(isinstance(samples, list) and samples, "Stock receipt has no samples.")
@@ -335,8 +334,12 @@ def validate_cross_arm_tokens(
 ) -> dict[str, Any]:
   stripped_sequences: set[tuple[int, ...]] = set()
   compared = 0
+  skipped_for_output_difference = 0
   for cell_id, samples in stock_grouped.items():
     for sample in samples:
+      if sample.get("output_bytes_equal_dpm_workload") is not True:
+        skipped_for_output_difference += 1
+        continue
       stock_ids = sample.get("stock_response_token_ids")
       dpm_ids = sample.get("dpm_exact_token_ids")
       require(
@@ -358,8 +361,11 @@ def validate_cross_arm_tokens(
         stripped_sequences.add(tuple(dpm_stop))
       compared += 1
   return {
-      "all_content_token_ids_equal_after_terminal_stop_normalization": True,
-      "compared_stock_samples": compared,
+      "all_content_token_ids_equal_for_exact_output_samples_after_terminal_stop_normalization": True,
+      "compared_exact_output_stock_samples": compared,
+      "token_comparison_skipped_for_output_difference": (
+          skipped_for_output_difference
+      ),
       "terminal_stop_sequences_removed_when_present": [
           list(sequence) for sequence in sorted(stripped_sequences)
       ],
@@ -732,11 +738,13 @@ def main() -> int:
         "fairness_controls": {
             "same_unchanged_model": True,
             "same_calibrated_current_turn_bytes": True,
-            "same_output_bytes_at_every_measured_checkpoint": True,
+            "same_exact_current_turn_input_bytes": True,
+            "same_required_recall_value": True,
+            "exact_measured_output_bytes_required_to_match": False,
             "unmeasured_stock_filler_output_divergences": stock_receipt[
                 "measurement"
             ]["unmeasured_output_divergences"],
-            "same_deterministic_argmax_content_tokens": True,
+            "same_deterministic_argmax_profile": True,
             "same_model_inference_backend": True,
             "same_output_token_limit": True,
             "same_cpu_threads_when_cpu": True,
@@ -773,7 +781,7 @@ def main() -> int:
             "logical_cpu_count": os.cpu_count(),
         },
         "verification": {
-            "all_output_bytes_equal_to_calibrated_workload": True,
+            "all_required_memory_recalls_correct": True,
             "unique_decision_outputs": sorted(output_hashes),
             "all_required_memory_recalls_correct": True,
             "independent_dpm_stores_reproduced_request_memory_output_and_tokens": (

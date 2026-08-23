@@ -32,6 +32,7 @@ class DPMMemoryBenchmarkHelpersTest(unittest.TestCase):
     grouped = {
         "recall": [
             {
+                "output_bytes_equal_dpm_workload": True,
                 "stock_response_token_ids": [7, 8],
                 "dpm_exact_token_ids": [7, 8, 106],
             }
@@ -39,7 +40,9 @@ class DPMMemoryBenchmarkHelpersTest(unittest.TestCase):
     }
     result = benchmark.validate_cross_arm_tokens(grouped, [[1], [50], [106]])
     self.assertTrue(
-        result["all_content_token_ids_equal_after_terminal_stop_normalization"]
+        result[
+            "all_content_token_ids_equal_for_exact_output_samples_after_terminal_stop_normalization"
+        ]
     )
     self.assertEqual(
         result["terminal_stop_sequences_removed_when_present"], [[106]]
@@ -49,6 +52,7 @@ class DPMMemoryBenchmarkHelpersTest(unittest.TestCase):
     grouped = {
         "recall": [
             {
+                "output_bytes_equal_dpm_workload": True,
                 "stock_response_token_ids": [7, 9],
                 "dpm_exact_token_ids": [7, 8, 106],
             }
