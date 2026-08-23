@@ -82,7 +82,7 @@ absl::StatusOr<std::string> ReadExactFile(const std::filesystem::path& path) {
   }
   std::string bytes((std::istreambuf_iterator<char>(input)),
                     std::istreambuf_iterator<char>());
-  if (!input.eof() || input.bad()) {
+  if (input.bad()) {
     return absl::DataLossError(
         absl::StrCat("Unable to read prompt file: ", path.string()));
   }
