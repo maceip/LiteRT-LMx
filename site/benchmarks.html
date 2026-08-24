@@ -126,6 +126,11 @@
       request, structured memory, output bytes and processed token IDs in independent stores. A latency
       comparison between an arm that remembers and an arm that sometimes does not is not a like-for-like
       comparison, which is why the assertions are published alongside the timings.</p>
+      <p>Read the millisecond figures as a within-run comparison between arms, not as a portable performance
+      number. The receipt pins the model artifact by hash and both source revisions by commit, but its host
+      record identifies only the platform (<code>macOS-26.5.1-arm64</code>) and a logical CPU count of 18 — not
+      the processor generation, clock behaviour, or thermal profile. Ratios between the three arms on one machine
+      carry over; the absolute latencies do not.</p>
     </div>
 
     <h2 id="arms">Three arms, not two</h2>
@@ -197,7 +202,10 @@ python3 runtime/benchmark/dpm_memory_benchmark.py \
     false. Run it to check the plumbing, then discard its receipt.</p>
 
     <p>Paste the resulting receipt into <code>site/assets/benchmarks.json</code>. This page reads that format
-    directly, so nothing needs reshaping and the measurement-status notice above hides itself.</p>
+    directly, so nothing needs reshaping and the measurement-status notice above hides itself. The run shown here
+    is committed in full at
+    <code>runtime/benchmark/results/2026-08-23-gemma4-cpu-10m.json</code> — the copy this page loads is the same
+    receipt minus <code>raw_receipts</code>, the per-probe child evidence it does not render.</p>
 
     <h2 id="timing">A note on timing method</h2>
     <p>LiteRT-LM ships benchmark-control timing machinery, but that profile is not a passive stopwatch: it can
