@@ -33,16 +33,7 @@
       <a href="#">Community</a>
     </nav>
     <div class="header-actions">
-      <label class="lang-select">
-        <span class="visually-hidden">Language</span>
-        <select>
-          <option>English</option>
-          <option>Deutsch</option>
-          <option>Español</option>
-          <option>Français</option>
-          <option>日本語</option>
-        </select>
-      </label>
+
       <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark mode">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.39 5.39 0 0 1 12 3z"/></svg>
       </button>
@@ -121,6 +112,22 @@
       emits. Nothing here should be read as a measured result until it does.</p>
     </div>
 
+    <div class="callout note">
+      <div class="callout-title">What the published run found</div>
+      <p>The figures below come from a 602-second Gemma-4-E2B CPU run. Two results carry most of the meaning, and
+      they point in opposite directions.</p>
+      <p><b>DPM's own bookkeeping is close to free.</b> Holding full replay constant, durable DPM lands within
+      about ±25&nbsp;ms of direct full replay, and on three of six checkpoints it is <em>faster</em>. The
+      reduction, durable logging, catalog publication and receipt work is not what costs. What costs is the fresh
+      full-replay strategy against stock's resident incremental session, which reuses its KV cache — that gap
+      runs from 1.0× at one fact to roughly 9× at eight.</p>
+      <p><b>Stock was faster and less correct.</b> Across the same journeys stock incremental returned the
+      required fact on 75% of its recall checkpoints; DPM returned it on all of them, and reproduced the exact
+      request, structured memory, output bytes and processed token IDs in independent stores. A latency
+      comparison between an arm that remembers and an arm that sometimes does not is not a like-for-like
+      comparison, which is why the assertions are published alongside the timings.</p>
+    </div>
+
     <h2 id="arms">Three arms, not two</h2>
     <p>A two-way stock-versus-fork comparison would charge all of DPM's replay cost to the memory library. The
     harness runs a third arm in between so the two costs separate:</p>
@@ -184,8 +191,10 @@ python3 runtime/benchmark/dpm_memory_benchmark.py \
   --output=/tmp/litert-lm-vs-lmx-memory-10m.json</code></pre>
 
     <p>By default 80% of the window goes to the paired direct/DPM probe and the remainder to stock incremental.
-    The runner finishes whole journeys, so measured time can slightly exceed the target. <code>--quick_smoke</code>
-    runs one reduced cycle per probe first.</p>
+    The runner finishes whole journeys, so measured time can slightly exceed the target. <code>--quick_smoke</code> is a
+    <em>separate</em> preflight, not a warm-up for the real run: it executes one reduced journey cycle per probe
+    and stops, so its receipt omits the eight-turn checkpoints and records independent-store reproduction as
+    false. Run it to check the plumbing, then discard its receipt.</p>
 
     <p>Paste the resulting receipt into <code>site/assets/benchmarks.json</code>. This page reads that format
     directly, so nothing needs reshaping and the measurement-status notice above hides itself.</p>

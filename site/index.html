@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deterministic Projection Memory in practice&nbsp;&nbsp;|&nbsp;&nbsp;LiteRT-LMx</title>
-<meta name="description" content="Three side-by-side field scenarios comparing stock LiteRT-LM against the DPM fork running the same Gemma-4-E4B model: red team reproducibility, blue team shift handoff, and audit verification.">
+<meta name="description" content="Three side-by-side scenarios comparing stock LiteRT-LM against the DPM fork on the same Gemma-4-E2B model: repeating a probe, resuming across a shift change, and recovering a committed turn without the model.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -33,16 +33,7 @@
       <a href="#">Community</a>
     </nav>
     <div class="header-actions">
-      <label class="lang-select">
-        <span class="visually-hidden">Language</span>
-        <select>
-          <option>English</option>
-          <option>Deutsch</option>
-          <option>Español</option>
-          <option>Français</option>
-          <option>日本語</option>
-        </select>
-      </label>
+
       <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark mode">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.39 5.39 0 0 1 12 3z"/></svg>
       </button>
@@ -141,7 +132,7 @@
             <div class="pane pane-stock">
               <div class="pane-head">
                 <span class="pane-badge stock">Stock LiteRT-LM</span>
-                <span class="pane-model">gemma-4-E4B-it</span>
+                <span class="pane-model">gemma-4-E2B-it</span>
               </div>
               <div class="chat" data-chat="repro-left"></div>
               <div class="pane-foot" data-foot="repro-left"></div>
@@ -149,7 +140,7 @@
             <div class="pane pane-dpm">
               <div class="pane-head">
                 <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
-                <span class="pane-model">gemma-4-E4B-it</span>
+                <span class="pane-model">gemma-4-E2B-it</span>
               </div>
               <div class="chat" data-chat="repro-right"></div>
               <div class="pane-foot" data-foot="repro-right"></div>
@@ -214,6 +205,12 @@
         opening the same case folds those facts back into its projected memory. The projection is
         byte-deterministic for identical log bytes under the same reducer contract, so the incoming analyst sees
         what the outgoing one established, not a paraphrase of it.</p>
+        <p>To be precise about what that does and does not avoid: the fresh session still replays the earlier
+        conversation. <code>DPMEngine::BuildFullTranscriptChunks</code> reconstructs the current correction epoch
+        by adding every prior receipt's canonical input and decision tokens to the new request. What the analyst
+        is spared is the <em>manual paste</em> and its re-derivation — the structured facts arrive as facts rather
+        than as prose to be read again. That replay is also the dominant cost measured on the
+        <a href="./benchmarks.html">Benchmarks</a> page.</p>
       </div>
     </section>
 
@@ -267,7 +264,13 @@
         hashes.</p>
         <p>That is the practical shape of the guarantee: <b>you do not need the model to establish what the model
         said.</b> The people who most often need to check — reviewers, auditors, counsel — are exactly the people
-        least likely to have a copy of the weights.</p>
+        least likely to have a copy of the weights. In the published run this recovery takes under a millisecond,
+        against 0.3–5 seconds to run the turn.</p>
+        <p>The guarantee is scoped to a log you trust. Recovery opens only <code>FilesystemDPMEventLog</code>; it
+        does not construct the authenticated replay catalog and never reads
+        <code>LITERT_LMX_DPM_CATALOG_KEY</code>, and the log's prefix chain is unkeyed SHA-256. Anyone able to
+        replace the durable root can write a self-consistent history. Recovery establishes what the log records,
+        under custody of that log — it is not by itself a defence against a tampered store.</p>
       </div>
     </section>
 

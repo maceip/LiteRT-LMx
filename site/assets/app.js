@@ -207,7 +207,7 @@
         bot('Continuing IR-2291 at turn 39. From the recorded facts: FIN-APP-04 (service account ' +
             'reused 11:02), FIN-SQL-02 (auth spike 10:15), FIN-JUMP-01 (beaconing 09:44). The pivot ' +
             'queued at turn 38 was the service account on FIN-APP-04.'),
-        chip('nothing re-read from prose', 'good'),
+        chip('no manual paste to re-derive', 'good'),
         chip('same facts the first analyst left', 'good'),
         term('projected_memory folded from the case log\ndpm_reducer_contract_sha256   c14f…9002'),
         pause(2600)
@@ -227,7 +227,7 @@
         bot('The saved transcript records the recommendation. To check it I would need to run the ' +
             'prompt again.'),
         pause(600),
-        sys('$ litert-lm run gemma-4-E4B-it.litertlm\nerror: model file not found on this machine'),
+        sys('$ litert-lm run gemma-4-E2B-it.litertlm\nerror: model file not found on this machine'),
         chip('no model, no GPU, no check', 'bad'),
         pause(600),
         sys('# and on a machine that has them, the re-run answers fresh'),

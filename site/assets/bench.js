@@ -149,8 +149,22 @@
     exact_measured_output_bytes_required_to_match: true,
     prompt_template_applied: true,
     cache_mode: true,
-    unmeasured_stock_filler_output_divergences: true
+    unmeasured_stock_filler_output_divergences: true,
+    api_semantics: true,
+    compared_exact_output_stock_samples: true,
+    content_token_mismatches: true,
+    terminal_stop_sequences_removed_when_present: true,
+    token_comparison_skipped_for_output_difference: true,
+    unique_decision_outputs: true,
+    stock_required_memory_recall_success_rate: true
   };
+
+  // A long string or array would blow out the row; show it truncated.
+  function settingValue(v) {
+    if (v === null || v === undefined) return EMPTY;
+    var t = Array.isArray(v) ? v.length + ' recorded' : String(v);
+    return t.length > 60 ? t.slice(0, 57) + '…' : t;
+  }
 
   function renderChecks(data) {
     var el = document.getElementById('checkRows');
@@ -183,7 +197,7 @@
       });
       settings.forEach(function (k) {
         var v = g[1][k];
-        var shown = (v === null || v === undefined) ? EMPTY : String(v);
+        var shown = settingValue(v);
         var row = document.createElement('div');
         row.className = 'check-row';
         row.innerHTML = '<span class="chip neutral">set</span>' +
@@ -202,9 +216,10 @@
     if (m.backend) parts.push(m.backend);
     if (m.num_cpu_threads) parts.push(m.num_cpu_threads + ' threads');
     if (m.max_output_tokens) parts.push('max ' + m.max_output_tokens + ' tokens');
-    if (m.actual_comparison_seconds) {
-      parts.push(Math.round(m.actual_comparison_seconds) + 's measured');
-    }
+    // The runner writes this under scope, not measurement.
+    var measured = (data.scope && data.scope.actual_comparison_seconds) ||
+                   m.actual_comparison_seconds;
+    if (measured) parts.push(Math.round(measured) + 's measured');
     if (art.sha256) parts.push('model ' + String(art.sha256).slice(0, 12) + '…');
     var el = document.getElementById('benchEnv');
     if (el) el.textContent = parts.length ? parts.join(' · ') : 'environment not recorded';
