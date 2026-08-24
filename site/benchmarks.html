@@ -20,27 +20,23 @@
     <button class="hamburger" id="navToggle" aria-label="Open navigation menu" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
     </button>
-    <a class="brand" href="./index.html">
-      <span class="brand-g" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M12 10.2v3.9h5.5c-.2 1.4-1.7 4.2-5.5 4.2-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.9 3.4 14.7 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12S6.7 21.6 12 21.6c5.6 0 9.3-3.9 9.3-9.4 0-.6-.1-1.1-.2-1.6H12z"/></svg>
-      </span>
-      <span class="brand-text">Google for Developers</span>
-    </a>
-    <nav class="header-tabs" aria-label="Section">
-      <span class="tab-static">Products</span>
-      <a class="active" href="./index.html">Google AI Edge</a>
-      <span class="tab-static">Solutions</span>
-      <span class="tab-static">Community</span>
-    </nav>
+    <a class="brand" href="./index.html"><span class="g-wordmark" aria-label="Google"><span style="color:#4285F4">G</span><span style="color:#EA4335">o</span><span style="color:#FBBC05">o</span><span style="color:#4285F4">g</span><span style="color:#34A853">l</span><span style="color:#EA4335">e</span></span> <span class="g-fordev">for Developers</span></a>
     <div class="header-actions">
-
+      <span class="hdr-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+      </span>
       <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark mode">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.39 5.39 0 0 1 12 3z"/></svg>
       </button>
-      <span class="btn-signin static">Sign in</span>
+      <span class="hdr-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+      </span>
     </div>
   </div>
 </header>
+
+<div class="product-banner"><span class="product-name">Google AI Edge</span></div>
+
 
 <div class="layout">
 
@@ -96,24 +92,44 @@
   <main id="content" class="content">
 
     <nav class="breadcrumb" aria-label="Breadcrumb">
-      <span>Home</span><span>›</span><span>Products</span><span>›</span><span>Google AI Edge</span><span>›</span><a href="./index.html">LiteRT-LM</a><span>›</span><span>Benchmarks</span>
+      <span>Home</span><span>›</span><span>Products</span><span>›</span><span>Google AI Edge</span><span>›</span><span>Benchmarks</span>
     </nav>
 
-    <h1>Benchmarks</h1>
+    <div class="feedback-row">
+      <span class="fb-label">Was this helpful?</span>
+      <span class="fb-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M1 21h4V9H1v12zm22-11a2 2 0 0 0-2-2h-6.31l.95-4.57.03-.32a1.5 1.5 0 0 0-.44-1.06L14.17 1 7.59 7.59A2 2 0 0 0 7 9v10a2 2 0 0 0 2 2h9a2 2 0 0 0 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg></span>
+      <span class="fb-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 3h-4v12h4V3zM1 14a2 2 0 0 0 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.59-6.59A2 2 0 0 0 17 15V5a2 2 0 0 0-2-2H6a2 2 0 0 0-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2z"/></svg></span>
+    </div>
+    <span class="btn-feedback">Send feedback</span>
+
+    <div class="title-row"><h1>Benchmarks</h1>
+      <span class="title-btn" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><i class="caret"></i></span>
+      <span class="title-btn" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/></svg><i class="caret"></i></span>
+    </div>
+
+    <details class="onthispage" open>
+      <summary>On this page</summary>
+      <a href="#arms">Comparison Arms</a>
+      <a href="#journeys">Memory Journeys</a>
+      <a href="#checks">Verification and Fairness Controls</a>
+      <a href="#reproduce">Run the Benchmark</a>
+      <a href="#timing">Timing Method</a>
+      <a href="#next">Next Steps</a>
+    </details>
 
     <p class="lede">This page measures what DPM is for: remembering structured facts durably and recalling them
     as a conversation and its memory grow. The benchmark is a small user journey, not process startup and not a
     synthetic token throughput suite.</p>
 
     <div class="callout warn" id="data-state">
-      <div class="callout-title">Measurement status</div>
+      <div class="callout-title">Measurement Status</div>
       <p>No run is recorded on this page yet. The harness exists —
       <code>runtime/benchmark/dpm_memory_benchmark.py</code> — and every figure below fills in from the receipt it
       emits. Nothing here should be read as a measured result until it does.</p>
     </div>
 
     <div class="callout note" id="runSummary" hidden>
-      <div class="callout-title">What this run found</div>
+      <div class="callout-title">Published Run</div>
       <p id="sumIntro"></p>
       <p><b>DPM's own bookkeeping is close to free.</b> <span id="sumBookkeeping"></span> The reduction, durable
       logging, catalog publication and receipt work is not what costs. What costs is the fresh full-replay
@@ -124,7 +140,7 @@
       <p id="sumHost"></p>
     </div>
 
-    <h2 id="arms">Three arms, not two</h2>
+    <h2 id="arms">Comparison Arms</h2>
     <p>A two-way stock-versus-fork comparison would charge all of DPM's replay cost to the memory library. The
     harness runs a third arm in between so the two costs separate:</p>
 
@@ -141,24 +157,27 @@
     ordinary resident incremental inference? And once that replay is held constant, what does DPM's own
     reduction, durability, authentication and receipt work add on top?</p>
 
-    <h2 id="journeys">The journey</h2>
+    <h2 id="journeys">Memory Journeys</h2>
     <p>Two journeys repeat across six checkpoints. One remembers <code>benchmark.anchor</code> and recalls it
     immediately and again after eight committed turns, with structured memory byte-identical throughout. The
     other grows structured memory from one fact to eight, measuring the remember and the recall turn at each
     end.</p>
-    <p>Every required recall must return the right value, and DPM must reproduce the exact request, structured
-    memory, output bytes and processed token IDs in independent stores. Engine initialization and warmup are
+    <p>The acceptance criterion applies to DPM only: it must return the required fact at every recall
+    checkpoint and reproduce the exact request, structured memory, output bytes and processed token IDs in
+    independent stores. Stock recall is not a pass condition — the harness requires only that the stock outcome
+    is <em>recorded</em>, so a run in which stock forgets still passes and publishes that fact. That is what
+    happened here, and it is the more interesting half of the result. Engine initialization and warmup are
     recorded but excluded from every primary metric.</p>
 
     <p class="bench-env" id="benchEnv">environment not recorded</p>
     <div id="cellRows"></div>
 
-    <h2 id="checks">What the run asserts</h2>
+    <h2 id="checks">Verification and Fairness Controls</h2>
     <p>The receipt carries pass/fail claims alongside the timings. A latency number from a run whose fairness
     controls did not hold is not a comparison.</p>
     <div id="checkRows"></div>
 
-    <h2 id="reproduce">Running it</h2>
+    <h2 id="reproduce">Run the Benchmark</h2>
     <p>The stock arm compiles against a pinned upstream revision in a disposable checkout, and the builder
     refuses tracked changes before and after the build:</p>
 
@@ -198,25 +217,25 @@ python3 runtime/benchmark/dpm_memory_benchmark.py \
     <code>runtime/benchmark/results/2026-08-23-gemma4-cpu-10m.json</code> — the copy this page loads is the same
     receipt minus <code>raw_receipts</code>, the per-probe child evidence it does not render.</p>
 
-    <h2 id="timing">A note on timing method</h2>
+    <h2 id="timing">Timing Method</h2>
     <p>LiteRT-LM ships benchmark-control timing machinery, but that profile is not a passive stopwatch: it can
     truncate or pad prefill input, force a decode count, and continue past an ordinary stop token — and DPM
     rejects an engine configured with it. Enabling it would change the journey being compared. The probes instead
     time ordinary runtime boundaries directly with a monotonic clock: session creation,
     <code>RunPrefill</code>, <code>RunDecode</code>, direct full replay, and <code>DPMEngine::RunTurn</code>.</p>
 
-    <h2 id="next">Next steps</h2>
+    <h2 id="next">Next Steps</h2>
     <div class="card-row">
       <a class="doc-card" href="./index.html">
-        <h3>DPM in practice</h3>
+        <h3>DPM Overview</h3>
         <p>Three field scenarios shown side by side against the same model.</p>
       </a>
       <a class="doc-card" href="https://github.com/maceip/litert-lmx/tree/main/runtime/dpm">
-        <h3>DPM runtime</h3>
+        <h3>DPM Runtime</h3>
         <p>Capsules, catalogs, receipts, and the repositories that back them.</p>
       </a>
       <a class="doc-card" href="https://github.com/maceip/litert-lmx/blob/main/runtime/benchmark/dpm_memory_benchmark.py">
-        <h3>Benchmark harness</h3>
+        <h3>Benchmark Harness</h3>
         <p>The three-arm harness that produces the receipt this page renders.</p>
       </a>
     </div>
@@ -227,15 +246,6 @@ python3 runtime/benchmark/dpm_memory_benchmark.py \
     </footer>
   </main>
 
-  <aside class="toc" aria-label="On this page">
-    <div class="toc-title">On this page</div>
-    <a href="#arms">Three arms</a>
-    <a href="#journeys">The journey</a>
-    <a href="#checks">What the run asserts</a>
-    <a href="#reproduce">Running it</a>
-    <a href="#timing">Timing method</a>
-    <a href="#next">Next steps</a>
-  </aside>
 </div>
 
 <div class="scrim" id="scrim"></div>

@@ -253,7 +253,7 @@
     var box = document.getElementById('runSummary');
     if (!box) return;
     var title = box.querySelector('.callout-title');
-    if (title) title.textContent = complete ? 'What this run found' : 'What this partial receipt shows';
+    if (title) title.textContent = complete ? 'Published Run' : 'Partial Receipt';
     box.classList.toggle('warn', !complete);
     var cells = data.summary_by_cell || {};
     var ids = Object.keys(cells);
@@ -349,7 +349,18 @@
     });
   }
 
-  var EXPECTED_CELLS = 6;
+  var EXPECTED_SCHEMA = 'litert-lm-vs-litert-lmx-memory-benchmark';
+
+  // The exact set the harness defines as EXPECTED_FULL_CELLS. A count alone
+  // would accept a different six-checkpoint workload as this one.
+  var EXPECTED_CELLS = [
+    'fixed-memory/recall-after-1-turns',
+    'fixed-memory/recall-after-8-turns',
+    'growing-memory/remember-1-facts',
+    'growing-memory/recall-1-facts',
+    'growing-memory/remember-8-facts',
+    'growing-memory/recall-8-facts'
+  ];
 
   var RECALL_OPS = { recall_fixed_memory: true, recall_growing_memory: true };
 
@@ -357,10 +368,15 @@
   // independent-store reproduction as false. Only a complete, passing run of
   // the expected schema clears the measurement-status notice.
   function hasCompleteRun(data) {
+    if (data.schema !== EXPECTED_SCHEMA) return false;
     if (data.format_version !== 1) return false;
     if (data.status !== 'passed') return false;
     if ((data.measurement || {}).quick_smoke === true) return false;
-    if (Object.keys(data.summary_by_cell || {}).length < EXPECTED_CELLS) return false;
+    var present = data.summary_by_cell || {};
+    var hasAll = EXPECTED_CELLS.every(function (id) {
+      return Object.prototype.hasOwnProperty.call(present, id);
+    });
+    if (!hasAll) return false;
     var v = data.verification || {};
     return v.dpm_all_required_memory_recalls_correct === true &&
            v.independent_dpm_stores_reproduced_request_memory_output_and_tokens === true;
@@ -384,7 +400,7 @@
         banner.querySelector('p').innerHTML =
           '<b>This receipt is partial or did not pass.</b> Figures below are rendered ' +
           'from it, but it is not a complete published run: a full run carries ' +
-          EXPECTED_CELLS + ' checkpoints, <code>status: passed</code>, and DPM recall ' +
+          EXPECTED_CELLS.length + ' named checkpoints, <code>status: passed</code>, and DPM recall ' +
           'and independent-store reproduction both true.';
       }
     })

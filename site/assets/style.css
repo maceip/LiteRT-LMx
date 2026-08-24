@@ -99,17 +99,6 @@ code, pre { font-family: var(--font-mono); }
 .hamburger svg { width: 24px; height: 24px; fill: currentColor; display: block; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--fg); flex: none; }
 .brand:hover { text-decoration: none; }
-.brand-g { width: 24px; height: 24px; display: grid; place-items: center; flex: none; }
-.brand-g svg { width: 22px; height: 22px; fill: var(--blue); }
-.brand-text { font-family: var(--font-ui); font-size: 19px; letter-spacing: -.2px; font-weight: 400; white-space: nowrap; }
-.header-tabs { display: flex; gap: 4px; margin-left: 20px; height: 100%; flex: 1; }
-.header-tabs a {
-  font-family: var(--font-ui); font-size: 14px; color: var(--fg-2);
-  padding: 0 12px; display: flex; align-items: center;
-  border-bottom: 3px solid transparent; margin-bottom: -1px;
-}
-.header-tabs a:hover { color: var(--fg); text-decoration: none; }
-.header-tabs a.active { color: var(--blue); border-bottom-color: var(--blue); font-weight: 500; }
 .header-actions { display: flex; align-items: center; gap: 12px; flex: none; }
 .lang-select select {
   font-family: var(--font-ui); font-size: 14px; color: var(--fg-2);
@@ -126,18 +115,11 @@ code, pre { font-family: var(--font-mono); }
 }
 .theme-toggle:hover { background: var(--bg-sub); color: var(--fg); }
 .theme-toggle svg { width: 20px; height: 20px; fill: currentColor; }
-.btn-signin {
-  font-family: var(--font-ui); font-size: 14px; font-weight: 500;
-  color: #fff; background: var(--blue); border: 1px solid var(--blue);
-  padding: 8px 22px; border-radius: 4px; white-space: nowrap;
-}
-.btn-signin:hover { background: #1b66c9; border-color: #1b66c9; text-decoration: none; }
-html[data-theme="dark"] .btn-signin { color: #202124; }
-
+html[data-theme="dark"] 
 /* ---------------- layout ---------------- */
 .layout {
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr) 220px;
+  grid-template-columns: 264px minmax(0, 1fr);
   max-width: 1800px; margin: 0 auto; gap: 0;
 }
 .sidebar {
@@ -377,24 +359,24 @@ pre code { background: none; padding: 0; font-size: inherit; }
   display: none; position: fixed; inset: var(--header-h) 0 0; z-index: 30;
   background: rgba(32,33,36,.5);
 }
-.scrim.show { display: block; }
+/* Only ever visible with the mobile drawer. Left unscoped, a drawer opened
+   below 860px keeps dimming and intercepting the desktop layout after a
+   rotation, with the hamburger gone and no way to dismiss it. */
+.scrim.show { display: none; }
+@media (max-width: 860px) { .scrim.show { display: block; } }
 
 /* ---------------- responsive ---------------- */
 @media (max-width: 1280px) {
-  .layout { grid-template-columns: 264px minmax(0, 1fr); }
-  .toc { display: none; }
   .content { padding: 28px 40px 96px; }
 }
 @media (max-width: 1000px) {
-  .header-tabs { display: none; }
-  .lang-select { display: none; }
+    .lang-select { display: none; }
 }
 /* The brand label and header actions are all non-shrinking, so below this
    width the row cannot fit and would widen the document. */
 @media (max-width: 400px) {
   .header-row { padding: 0 12px; gap: 8px; }
-  .brand-text { display: none; }
-  .theme-toggle { padding: 6px; }
+    .theme-toggle { padding: 6px; }
 }
 
 @media (max-width: 860px) {
@@ -420,8 +402,7 @@ pre code { background: none; padding: 0; font-size: inherit; }
   /* Wide tables scroll inside themselves rather than widening the page. */
   .api-table { display: block; overflow-x: auto; white-space: nowrap; }
   .api-table td:not(:first-child) { white-space: normal; min-width: 180px; }
-  .btn-signin { display: none; }
-  /* stack the two harnesses on narrow screens */
+    /* stack the two harnesses on narrow screens */
   .panes { grid-template-columns: 1fr; }
   .pane-stock { border-right: 0; border-bottom: 1px solid var(--line); }
   .chat { height: 300px; min-height: 0; }
@@ -486,11 +467,6 @@ pre code { background: none; padding: 0; font-size: inherit; }
 .cell-outcome.bad { color: var(--fg); background: var(--amber-bg); }
 /* Devsite chrome we reproduce visually but have no destination for: shown,
    not offered as a control. */
-.tab-static {
-  font-family: var(--font-ui); font-size: 14px; color: var(--fg-3);
-  padding: 0 12px; display: flex; align-items: center; cursor: default;
-}
-.btn-signin.static { cursor: default; opacity: .55; }
 .nav-item.static { color: var(--fg-3); cursor: default; }
 .nav-item.static:hover { background: none; color: var(--fg-3); }
 
@@ -508,4 +484,66 @@ pre code { background: none; padding: 0; font-size: inherit; }
   .progress i { transition: none; }
   .arm-bar i { transition: none; }
   .doc-card { transition: none; }
+}
+
+/* ---------------- devsite chrome ---------------- */
+.g-wordmark { font-family: "Product Sans", var(--font-ui); font-size: 22px; letter-spacing: -.5px; }
+.g-fordev { font-family: var(--font-ui); font-size: 22px; color: var(--fg-2); letter-spacing: -.3px; }
+.brand { gap: 6px; }
+.hdr-icon { display: grid; place-items: center; padding: 8px; cursor: default; }
+.hdr-icon svg { width: 22px; height: 22px; fill: var(--fg-2); }
+
+.product-banner { background: #1a73e8; padding: 20px 24px; }
+html[data-theme="dark"] .product-banner { background: #1b1c1d; border-bottom: 1px solid var(--line); }
+.product-name {
+  font-family: var(--font-ui); font-size: 26px; color: #fff;
+  max-width: 1800px; margin: 0 auto; display: block; letter-spacing: -.2px;
+}
+
+.feedback-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+.fb-label { font-size: 14px; color: var(--fg); }
+.fb-icon svg { width: 20px; height: 20px; fill: none; stroke: var(--fg-2); stroke-width: 1.6; }
+.btn-feedback {
+  display: inline-block; font-family: var(--font-ui); font-size: 14px; font-weight: 500;
+  color: var(--blue); border: 1px solid var(--line); border-radius: 4px;
+  padding: 9px 18px; margin-bottom: 20px; cursor: default;
+}
+
+.title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.title-row h1 { margin-bottom: 0; }
+.title-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; cursor: default;
+}
+.title-btn svg { width: 20px; height: 20px; fill: none; stroke: var(--fg-2); stroke-width: 1.6; }
+.title-btn .caret {
+  width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
+  border-top: 5px solid var(--fg-2);
+}
+
+.onthispage {
+  border-left: 4px solid var(--blue); padding: 4px 0 4px 16px;
+  margin: 24px 0 28px; font-size: 15px;
+}
+.onthispage summary {
+  font-family: var(--font-ui); font-weight: 500; color: var(--fg);
+  cursor: pointer; list-style: none; padding: 4px 0;
+}
+.onthispage summary::-webkit-details-marker { display: none; }
+.onthispage summary::after { content: " ⌄"; color: var(--fg-2); }
+.onthispage a { display: block; padding: 5px 0; color: var(--fg); }
+.onthispage a:hover { color: var(--blue); }
+
+@media (max-width: 860px) {
+  .g-wordmark, .g-fordev { font-size: 19px; }
+  .product-banner { padding: 16px 20px; }
+  .product-name { font-size: 22px; }
+}
+@media (max-width: 520px) {
+  .header-row { padding: 0 8px; gap: 4px; }
+  .hdr-icon { padding: 6px; }
+  .hdr-icon svg { width: 20px; height: 20px; }
+}
+@media (max-width: 430px) {
+  .g-fordev { display: none; }
 }
