@@ -436,14 +436,19 @@
     // scrolls well away and comes back.
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
-        if (entry.isIntersecting && entry.intersectionRatio > 0.35) {
+        // A tall stage on a short viewport can never reach a third of its own
+        // height on screen, so also accept it filling half the viewport.
+        var vh = window.innerHeight || document.documentElement.clientHeight;
+        var visible = entry.intersectionRect ? entry.intersectionRect.height : 0;
+        if (entry.isIntersecting &&
+            (entry.intersectionRatio > 0.35 || visible >= vh * 0.5)) {
           play();
         } else if (!entry.isIntersecting) {
           played = false;
           reset();
         }
       });
-    }, { threshold: [0, 0.35, 0.6] });
+    }, { threshold: [0, 0.1, 0.2, 0.35, 0.6] });
     io.observe(stageEl);
   });
 

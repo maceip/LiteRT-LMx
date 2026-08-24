@@ -231,9 +231,30 @@
 
   // The narrative figures are derived from whatever receipt is loaded, so
   // swapping benchmarks.json can never leave prose describing a different run.
-  function renderSummary(data) {
+  // What the run actually asserts about DPM, rather than a fixed claim: a
+  // --quick_smoke receipt records independent-store reproduction as false.
+  function dpmRecallClause(data) {
+    var v = data.verification || {};
+    var recalled = v.dpm_all_required_memory_recalls_correct === true;
+    var reproduced = v.independent_dpm_stores_reproduced_request_memory_output_and_tokens === true;
+    if (recalled && reproduced) {
+      return 'DPM returned it on all of them and reproduced the exact request, structured ' +
+             'memory, output bytes and processed token IDs in independent stores.';
+    }
+    if (recalled) {
+      return 'DPM returned it on all of them. This receipt does not record independent-store ' +
+             'reproduction as passing, so that part is not claimed here.';
+    }
+    return 'This receipt does not record DPM recall as passing, so no correctness claim is ' +
+           'made from it.';
+  }
+
+  function renderSummary(data, complete) {
     var box = document.getElementById('runSummary');
     if (!box) return;
+    var title = box.querySelector('.callout-title');
+    if (title) title.textContent = complete ? 'What this run found' : 'What this partial receipt shows';
+    box.classList.toggle('warn', !complete);
     var cells = data.summary_by_cell || {};
     var ids = Object.keys(cells);
     if (!ids.length) return;
@@ -287,8 +308,7 @@
       (failedCells.length
         ? ', with the failures concentrated in ' + failedCells.join(' and ') + '. '
         : '. ') +
-      'DPM returned it on all of them and reproduced the exact request, structured memory, ' +
-      'output bytes and processed token IDs in independent stores.';
+      dpmRecallClause(data);
 
     var host = data.host || {};
     document.getElementById('sumHost').innerHTML =
@@ -353,7 +373,7 @@
     })
     .then(function (data) {
       renderEnvironment(data);
-      renderSummary(data);
+      renderSummary(data, hasCompleteRun(data));
       renderCells(data);
       renderChecks(data);
       var banner = document.getElementById('data-state');
