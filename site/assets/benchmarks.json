@@ -1,0 +1,950 @@
+{
+  "_comment": "Receipt from runtime/benchmark/dpm_memory_benchmark.py, commit 9ae2fce. Verbatim except raw_receipts (the per-probe child evidence) which is omitted for page weight; the complete 7,420-line receipt is committed at runtime/benchmark/results/2026-08-23-gemma4-cpu-10m.json.",
+  "_source": "runtime/benchmark/results/2026-08-23-gemma4-cpu-10m.json",
+  "arms": {
+    "lmx_direct_full_replay": "Current LiteRT-LMx Engine, fresh session, exact full physical DPM request, without reducer/log/catalog/receipt work.",
+    "lmx_dpm_durable": "Production DPM RunTurn with deterministic reducer, durable event log, authenticated winner catalog, and receipt.",
+    "stock_incremental": "Pinned unmodified LiteRT-LM Engine API. One resident engine and one ordinary stateful incremental session per journey; only the current calibrated memory turn is prefilled."
+  },
+  "artifacts": {
+    "litert_lmx": {
+      "binary": "/private/var/tmp/_bazel_mac/3309d44275da74b25eadda5b52a5f883/execroot/litert_lm/bazel-out/darwin_arm64-opt/bin/runtime/benchmark/dpm_memory_benchmark_main",
+      "binary_sha256": "ff77ca86578b17d102070fe0cbb20360655fe6bc5927c190c14c949161364a63",
+      "checkout": "/Users/mac/LiteRT-LMx",
+      "revision": "30a5c55a3a541b0bee7662f77d99e27563f81db3",
+      "tracked_source_clean": true
+    },
+    "model": {
+      "path": "/Users/mac/.cache/litert-lmx-dpm-models/gemma-4-E2B-it/gemma-4-E2B-it.litertlm",
+      "sha256": "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
+      "size": 2588147712,
+      "unchanged_before_after": true
+    },
+    "stock_litert_lm": {
+      "binary": "/private/var/tmp/_bazel_mac/2589a164d6f86b85b7ff9cc0f73ee3ae/execroot/litert_lm/bazel-out/darwin_arm64-opt/bin/runtime/benchmark/stock_litert_lm_benchmark_main",
+      "binary_sha256": "84d9e5b53f1a2542d755231fae0189d4a0368ceabc1353e9582394649d4f31f5",
+      "checkout": "/private/tmp/litert-lm-stock-memory.02yJhp/checkout",
+      "probe_is_additive_and_contains_no_dpm_code": true,
+      "revision": "a8a8c4456e611cd84ee21ea92044993cf0f12486",
+      "tracked_source_clean": true
+    }
+  },
+  "claim_limits": [
+    "This measures one published Gemma 4 model on this host and backend.",
+    "It does not measure GPU, NPU, TPU, another model, or another host.",
+    "It does not claim arbitrary cross-machine exact output determinism.",
+    "Stock receives the same DPM-calibrated structured-memory turn bytes; this isolates execution strategy and durable-harness cost.",
+    "Gemma 4 capsule restore is unavailable, so current LiteRT-LMx uses the correct fresh-session full-replay fallback."
+  ],
+  "fairness_controls": {
+    "cache_mode": "disabled",
+    "exact_measured_output_bytes_required_to_match": false,
+    "prompt_template_applied": false,
+    "same_calibrated_current_turn_bytes": true,
+    "same_cpu_threads_when_cpu": true,
+    "same_deterministic_argmax_profile": true,
+    "same_exact_current_turn_input_bytes": true,
+    "same_model_inference_backend": true,
+    "same_output_token_limit": true,
+    "same_required_recall_question_and_expected_value": true,
+    "same_unchanged_model": true,
+    "unmeasured_stock_filler_output_divergences": 60
+  },
+  "format_version": 1,
+  "host": {
+    "logical_cpu_count": 18,
+    "machine": "arm64",
+    "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+    "python": "3.14.6"
+  },
+  "measurement": {
+    "backend": "cpu",
+    "enable_ynnpack": false,
+    "lmx_actual_seconds": 446.986174167,
+    "lmx_process_wall_seconds_including_engine_and_hashing": 482.10909362498205,
+    "lmx_target_seconds": 480.0,
+    "max_output_tokens": 16,
+    "num_cpu_threads": 4,
+    "quick_smoke": false,
+    "stock_actual_seconds": 155.330099084,
+    "stock_process_wall_seconds_including_engine_setup": 161.94394179189112,
+    "stock_target_seconds": 153.013825833
+  },
+  "schema": "litert-lm-vs-litert-lmx-memory-benchmark",
+  "scope": {
+    "actual_comparison_seconds": 602.316273251,
+    "benchmark_control_mode_enabled": false,
+    "engine_initialization_excluded": true,
+    "journeys": [
+      "recall one fixed fact immediately and after eight turns",
+      "remember and recall while structured memory grows to eight facts"
+    ],
+    "natural_language_fact_extraction_measured": false,
+    "ordinary_runtime_calls_timed_directly": true,
+    "question": "How much latency does LiteRT-LMx's durable structured-memory path add to ordinary stock LiteRT-LM incremental memory?",
+    "target_comparison_seconds": 600.0,
+    "typed_structured_fact_updates": true,
+    "warmup_excluded": true
+  },
+  "status": "passed",
+  "summary_by_cell": {
+    "fixed-memory/recall-after-1-turns": {
+      "axis_name": "prior_committed_turns",
+      "axis_value": 1,
+      "durability_latency": {
+        "cold_full_log_reduce_us": {
+          "maximum": 15.307080000000001,
+          "mean": 10.616011428571428,
+          "median": 8.87125,
+          "minimum": 8.32125,
+          "p95": 15.234333000000001,
+          "population_stddev": 2.9202301346172246,
+          "samples": 7
+        },
+        "recover_committed_without_model_ms": {
+          "maximum": 0.476208,
+          "mean": 0.37316057142857145,
+          "median": 0.374916,
+          "minimum": 0.256709,
+          "p95": 0.4510455,
+          "population_stddev": 0.059585697494945744,
+          "samples": 7
+        }
+      },
+      "journey_cumulative_latency_ms": {
+        "dpm_minus_stock_median_ms": 458.61804099999995,
+        "dpm_over_stock_median_ratio": 1.5173059966089342,
+        "lmx_dpm_durable": {
+          "maximum": 1686.436208,
+          "mean": 1403.0616547142856,
+          "median": 1345.168833,
+          "minimum": 1302.164832,
+          "p95": 1627.6562084,
+          "population_stddev": 129.17787861513915,
+          "samples": 7
+        },
+        "stock_incremental": {
+          "maximum": 984.6923750000001,
+          "mean": 889.2873028666667,
+          "median": 886.550792,
+          "minimum": 860.46825,
+          "p95": 932.4611455999999,
+          "population_stddev": 29.682415354683044,
+          "samples": 15
+        }
+      },
+      "memory_and_replay_shape": {
+        "canonical_memory_bytes": 150,
+        "current_input_text_bytes": 166,
+        "durable_log_bytes": 3579,
+        "lmx_full_replay_exact_token_ids": 16,
+        "lmx_full_replay_text_bytes": 271,
+        "model_visible_memory_bytes": 35,
+        "prior_committed_turns": 1
+      },
+      "operation": "recall_fixed_memory",
+      "stock_outcomes": {
+        "exact_output_bytes_equal_dpm": {
+          "failures": 0,
+          "samples": 15,
+          "success_rate": 1.0,
+          "successes": 15
+        },
+        "required_recall_correct": {
+          "failures": 0,
+          "samples": 15,
+          "success_rate": 1.0,
+          "successes": 15
+        }
+      },
+      "turn_latency_ms": {
+        "direct_full_replay_minus_stock_median_ms": 443.984957,
+        "direct_full_replay_over_stock_median_ratio": 2.4293682819366325,
+        "dpm_framework_excluding_runtime": {
+          "maximum": 2.945167999999967,
+          "mean": 2.645583571428525,
+          "median": 2.6997499999999945,
+          "minimum": 2.2061239999999316,
+          "p95": 2.942417599999953,
+          "population_stddev": 0.2857637790852906,
+          "samples": 7
+        },
+        "dpm_minus_direct_full_replay": {
+          "maximum": 55.658750000000055,
+          "mean": 12.39195857142855,
+          "median": 3.04062399999998,
+          "minimum": -3.365874000000076,
+          "p95": 45.015962599999995,
+          "population_stddev": 19.065885183828474,
+          "samples": 7
+        },
+        "dpm_minus_stock_median_ms": 446.54108299999996,
+        "dpm_over_stock_median_ratio": 2.437597491893927,
+        "lmx_direct_full_replay": {
+          "maximum": 886.342375,
+          "mean": 774.4221665714285,
+          "median": 754.601166,
+          "minimum": 732.597042,
+          "p95": 856.9764375999999,
+          "population_stddev": 48.23086990030408,
+          "samples": 7
+        },
+        "lmx_dpm_durable": {
+          "maximum": 942.001125,
+          "mean": 786.8141251428572,
+          "median": 757.157292,
+          "minimum": 735.637666,
+          "p95": 901.9924001999998,
+          "population_stddev": 66.72007337031883,
+          "samples": 7
+        },
+        "stock_decode": {
+          "maximum": 145.403083,
+          "mean": 94.83811386666666,
+          "median": 91.162792,
+          "minimum": 85.518625,
+          "p95": 112.25055799999996,
+          "population_stddev": 13.823448286992766,
+          "samples": 15
+        },
+        "stock_incremental": {
+          "maximum": 393.692708,
+          "mean": 314.92210286666665,
+          "median": 310.616209,
+          "minimum": 298.0855,
+          "p95": 343.2097873999999,
+          "population_stddev": 21.887965526229603,
+          "samples": 15
+        },
+        "stock_prefill": {
+          "maximum": 248.289583,
+          "mean": 220.08393893333334,
+          "median": 218.227292,
+          "minimum": 211.466917,
+          "p95": 234.33199179999997,
+          "population_stddev": 8.724265765012497,
+          "samples": 15
+        }
+      }
+    },
+    "fixed-memory/recall-after-8-turns": {
+      "axis_name": "prior_committed_turns",
+      "axis_value": 8,
+      "durability_latency": {
+        "cold_full_log_reduce_us": {
+          "maximum": 13.71875,
+          "mean": 9.999818571428571,
+          "median": 9.38791,
+          "minimum": 8.53333,
+          "p95": 12.787498999999997,
+          "population_stddev": 1.627409997462476,
+          "samples": 7
+        },
+        "recover_committed_without_model_ms": {
+          "maximum": 0.886916,
+          "mean": 0.7440058571428572,
+          "median": 0.74875,
+          "minimum": 0.60275,
+          "p95": 0.8613535999999999,
+          "population_stddev": 0.08678138128889264,
+          "samples": 7
+        }
+      },
+      "journey_cumulative_latency_ms": {
+        "dpm_minus_stock_median_ms": 14722.476418999999,
+        "dpm_over_stock_median_ratio": 4.329571681894319,
+        "lmx_dpm_durable": {
+          "maximum": 21918.388209,
+          "mean": 19748.996500428573,
+          "median": 19144.20925,
+          "minimum": 18802.902251,
+          "p95": 21523.6416339,
+          "population_stddev": 1042.244763098475,
+          "samples": 7
+        },
+        "stock_incremental": {
+          "maximum": 4673.88375,
+          "mean": 4433.174086133334,
+          "median": 4421.732831,
+          "minimum": 4263.454709,
+          "p95": 4655.1686655,
+          "population_stddev": 123.1688898348332,
+          "samples": 15
+        }
+      },
+      "memory_and_replay_shape": {
+        "canonical_memory_bytes": 150,
+        "current_input_text_bytes": 166,
+        "durable_log_bytes": 15339,
+        "lmx_full_replay_exact_token_ids": 44,
+        "lmx_full_replay_text_bytes": 1433,
+        "model_visible_memory_bytes": 35,
+        "prior_committed_turns": 8
+      },
+      "operation": "recall_fixed_memory",
+      "stock_outcomes": {
+        "exact_output_bytes_equal_dpm": {
+          "failures": 15,
+          "samples": 15,
+          "success_rate": 0.0,
+          "successes": 0
+        },
+        "required_recall_correct": {
+          "failures": 15,
+          "samples": 15,
+          "success_rate": 0.0,
+          "successes": 0
+        }
+      },
+      "turn_latency_ms": {
+        "direct_full_replay_minus_stock_median_ms": 3363.0327509999997,
+        "direct_full_replay_over_stock_median_ratio": 6.738636499526846,
+        "dpm_framework_excluding_runtime": {
+          "maximum": 4.822209000000839,
+          "mean": 4.1091014285715834,
+          "median": 3.9882910000001175,
+          "minimum": 3.600167000000056,
+          "p95": 4.692521100000612,
+          "population_stddev": 0.37329651368793365,
+          "samples": 7
+        },
+        "dpm_minus_direct_full_replay": {
+          "maximum": 209.73979199999985,
+          "mean": 9.657315714285946,
+          "median": -16.56966599999987,
+          "minimum": -130.69537499999979,
+          "p95": 193.66214189999988,
+          "population_stddev": 119.27800516646151,
+          "samples": 7
+        },
+        "dpm_minus_stock_median_ms": 3504.5882090000005,
+        "dpm_over_stock_median_ratio": 6.980184940511993,
+        "lmx_direct_full_replay": {
+          "maximum": 4333.782208,
+          "mean": 4043.409470285714,
+          "median": 3949.066167,
+          "minimum": 3748.08675,
+          "p95": 4328.530145799999,
+          "population_stddev": 230.6790420687547,
+          "samples": 7
+        },
+        "lmx_dpm_durable": {
+          "maximum": 4346.773417,
+          "mean": 4053.0667860000003,
+          "median": 4090.621625,
+          "minimum": 3731.517084,
+          "p95": 4319.372104600001,
+          "population_stddev": 206.15364619806402,
+          "samples": 7
+        },
+        "stock_decode": {
+          "maximum": 397.14775,
+          "mean": 363.7133750666667,
+          "median": 365.12175,
+          "minimum": 339.698958,
+          "p95": 389.190325,
+          "population_stddev": 16.27597713056543,
+          "samples": 15
+        },
+        "stock_incremental": {
+          "maximum": 631.737125,
+          "mean": 585.0985943333334,
+          "median": 586.033416,
+          "minimum": 547.51075,
+          "p95": 624.4396831,
+          "population_stddev": 24.074318813316427,
+          "samples": 15
+        },
+        "stock_prefill": {
+          "maximum": 238.569208,
+          "mean": 221.38518313333333,
+          "median": 218.802,
+          "minimum": 207.537833,
+          "p95": 236.9697661,
+          "population_stddev": 9.387287750148413,
+          "samples": 15
+        }
+      }
+    },
+    "growing-memory/recall-1-facts": {
+      "axis_name": "fact_count",
+      "axis_value": 1,
+      "durability_latency": {
+        "cold_full_log_reduce_us": {
+          "maximum": 10.04791,
+          "mean": 8.794047142857142,
+          "median": 8.6825,
+          "minimum": 7.92875,
+          "p95": 9.773539,
+          "population_stddev": 0.6470188747018188,
+          "samples": 7
+        },
+        "recover_committed_without_model_ms": {
+          "maximum": 0.4955,
+          "mean": 0.3404047142857143,
+          "median": 0.362167,
+          "minimum": 0.253208,
+          "p95": 0.4578997999999999,
+          "population_stddev": 0.0796597098981739,
+          "samples": 7
+        }
+      },
+      "journey_cumulative_latency_ms": {
+        "dpm_minus_stock_median_ms": 478.9916660000001,
+        "dpm_over_stock_median_ratio": 1.5357936761223585,
+        "lmx_dpm_durable": {
+          "maximum": 1643.309708,
+          "mean": 1435.9499584285716,
+          "median": 1372.9769580000002,
+          "minimum": 1303.1717509999999,
+          "p95": 1622.2157708,
+          "population_stddev": 125.62171180271353,
+          "samples": 7
+        },
+        "stock_incremental": {
+          "maximum": 929.983917,
+          "mean": 890.6115470666667,
+          "median": 893.9852920000001,
+          "minimum": 858.7229580000001,
+          "p95": 927.9600714000001,
+          "population_stddev": 22.611487732854748,
+          "samples": 15
+        }
+      },
+      "memory_and_replay_shape": {
+        "canonical_memory_bytes": 150,
+        "current_input_text_bytes": 166,
+        "durable_log_bytes": 3585,
+        "lmx_full_replay_exact_token_ids": 16,
+        "lmx_full_replay_text_bytes": 271,
+        "model_visible_memory_bytes": 35,
+        "prior_committed_turns": 1
+      },
+      "operation": "recall_growing_memory",
+      "stock_outcomes": {
+        "exact_output_bytes_equal_dpm": {
+          "failures": 0,
+          "samples": 15,
+          "success_rate": 1.0,
+          "successes": 15
+        },
+        "required_recall_correct": {
+          "failures": 0,
+          "samples": 15,
+          "success_rate": 1.0,
+          "successes": 15
+        }
+      },
+      "turn_latency_ms": {
+        "direct_full_replay_minus_stock_median_ms": 506.916417,
+        "direct_full_replay_over_stock_median_ratio": 2.622106580694709,
+        "dpm_framework_excluding_runtime": {
+          "maximum": 3.4541240000000926,
+          "mean": 2.927220428571445,
+          "median": 2.8662089999999125,
+          "minimum": 2.4441269999999804,
+          "p95": 3.360262100000068,
+          "population_stddev": 0.3005967708618142,
+          "samples": 7
+        },
+        "dpm_minus_direct_full_replay": {
+          "maximum": 69.46570899999995,
+          "mean": -1.7806130000000004,
+          "median": 6.091374000000087,
+          "minimum": -65.00758300000007,
+          "p95": 62.37384639999996,
+          "population_stddev": 46.22798994170975,
+          "samples": 7
+        },
+        "dpm_minus_stock_median_ms": 468.96625000000006,
+        "dpm_over_stock_median_ratio": 2.5006679893121713,
+        "lmx_direct_full_replay": {
+          "maximum": 904.503125,
+          "mean": 807.8368988571428,
+          "median": 819.421417,
+          "minimum": 729.574375,
+          "p95": 884.9762374999999,
+          "population_stddev": 57.16520371734879,
+          "samples": 7
+        },
+        "lmx_dpm_durable": {
+          "maximum": 908.879209,
+          "mean": 806.0562858571428,
+          "median": 781.47125,
+          "minimum": 731.707667,
+          "p95": 902.6585338,
+          "population_stddev": 67.89849647230106,
+          "samples": 7
+        },
+        "stock_decode": {
+          "maximum": 111.69625,
+          "mean": 93.1751862,
+          "median": 91.402792,
+          "minimum": 85.8555,
+          "p95": 104.46175,
+          "population_stddev": 6.462236368470327,
+          "samples": 15
+        },
+        "stock_incremental": {
+          "maximum": 335.803667,
+          "mean": 312.4801306,
+          "median": 312.505,
+          "minimum": 289.64725,
+          "p95": 335.4857501,
+          "population_stddev": 12.669092186788179,
+          "samples": 15
+        },
+        "stock_prefill": {
+          "maximum": 233.98825,
+          "mean": 219.30491653333334,
+          "median": 218.416042,
+          "minimum": 202.885416,
+          "p95": 232.73230439999998,
+          "population_stddev": 8.461696900248995,
+          "samples": 15
+        }
+      }
+    },
+    "growing-memory/recall-8-facts": {
+      "axis_name": "fact_count",
+      "axis_value": 8,
+      "durability_latency": {
+        "cold_full_log_reduce_us": {
+          "maximum": 68.7325,
+          "mean": 50.72381,
+          "median": 47.96875,
+          "minimum": 45.12875,
+          "p95": 64.244374,
+          "population_stddev": 7.8719127148779515,
+          "samples": 7
+        },
+        "recover_committed_without_model_ms": {
+          "maximum": 1.91475,
+          "mean": 1.0125534285714286,
+          "median": 0.863166,
+          "minimum": 0.740666,
+          "p95": 1.6415624999999994,
+          "population_stddev": 0.3782493363604251,
+          "samples": 7
+        }
+      },
+      "journey_cumulative_latency_ms": {
+        "dpm_minus_stock_median_ms": 21885.099624000002,
+        "dpm_over_stock_median_ratio": 4.7018901203328705,
+        "lmx_dpm_durable": {
+          "maximum": 29541.561624,
+          "mean": 27962.80656557143,
+          "median": 27796.971374,
+          "minimum": 26593.927376,
+          "p95": 29472.0000996,
+          "population_stddev": 1096.3938785471596,
+          "samples": 7
+        },
+        "stock_incremental": {
+          "maximum": 6091.991875999999,
+          "mean": 5921.8907914,
+          "median": 5911.87175,
+          "minimum": 5737.55575,
+          "p95": 6061.2849452,
+          "population_stddev": 101.09998502392862,
+          "samples": 15
+        }
+      },
+      "memory_and_replay_shape": {
+        "canonical_memory_bytes": 970,
+        "current_input_text_bytes": 426,
+        "durable_log_bytes": 23620,
+        "lmx_full_replay_exact_token_ids": 132,
+        "lmx_full_replay_text_bytes": 2474,
+        "model_visible_memory_bytes": 294,
+        "prior_committed_turns": 9
+      },
+      "operation": "recall_growing_memory",
+      "stock_outcomes": {
+        "exact_output_bytes_equal_dpm": {
+          "failures": 0,
+          "samples": 15,
+          "success_rate": 1.0,
+          "successes": 15
+        },
+        "required_recall_correct": {
+          "failures": 0,
+          "samples": 15,
+          "success_rate": 1.0,
+          "successes": 15
+        }
+      },
+      "turn_latency_ms": {
+        "direct_full_replay_minus_stock_median_ms": 4506.973291,
+        "direct_full_replay_over_stock_median_ratio": 9.414690855392449,
+        "dpm_framework_excluding_runtime": {
+          "maximum": 5.710584000000381,
+          "mean": 4.929434857142691,
+          "median": 4.913083999999799,
+          "minimum": 4.2393749999992,
+          "p95": 5.549521500000173,
+          "population_stddev": 0.41729094851337795,
+          "samples": 7
+        },
+        "dpm_minus_direct_full_replay": {
+          "maximum": 130.75166699999954,
+          "mean": -29.312303428571663,
+          "median": -24.083583999999973,
+          "minimum": -188.50066700000025,
+          "p95": 111.44000459999955,
+          "population_stddev": 108.00604869510207,
+          "samples": 7
+        },
+        "dpm_minus_stock_median_ms": 4344.000166,
+        "dpm_over_stock_median_ratio": 9.110413821545649,
+        "lmx_direct_full_replay": {
+          "maximum": 5663.190292,
+          "mean": 5082.617452428572,
+          "median": 5042.581,
+          "minimum": 4766.448584,
+          "p95": 5528.7005668,
+          "population_stddev": 273.9203835634269,
+          "samples": 7
+        },
+        "lmx_dpm_durable": {
+          "maximum": 5474.689625,
+          "mean": 5053.305149,
+          "median": 4879.607875,
+          "minimum": 4792.682959,
+          "p95": 5416.6639376,
+          "population_stddev": 248.1602880478829,
+          "samples": 7
+        },
+        "stock_decode": {
+          "maximum": 99.451542,
+          "mean": 92.32680286666667,
+          "median": 91.504625,
+          "minimum": 86.156875,
+          "p95": 98.7334589,
+          "population_stddev": 3.951588528468147,
+          "samples": 15
+        },
+        "stock_incremental": {
+          "maximum": 577.378,
+          "mean": 534.5234834,
+          "median": 535.607709,
+          "minimum": 511.512042,
+          "p95": 561.9143875,
+          "population_stddev": 17.312292593299254,
+          "samples": 15
+        },
+        "stock_prefill": {
+          "maximum": 477.926417,
+          "mean": 442.1966389333333,
+          "median": 442.319209,
+          "minimum": 423.1445,
+          "p95": 464.01006699999994,
+          "population_stddev": 13.832373003535258,
+          "samples": 15
+        }
+      }
+    },
+    "growing-memory/remember-1-facts": {
+      "axis_name": "fact_count",
+      "axis_value": 1,
+      "durability_latency": {
+        "cold_full_log_reduce_us": {
+          "maximum": 10.06833,
+          "mean": 8.354764285714285,
+          "median": 7.679589999999999,
+          "minimum": 7.28042,
+          "p95": 9.849329999999998,
+          "population_stddev": 1.0867963910747314,
+          "samples": 7
+        },
+        "recover_committed_without_model_ms": {
+          "maximum": 0.433583,
+          "mean": 0.29364285714285715,
+          "median": 0.318,
+          "minimum": 0.206375,
+          "p95": 0.4038331999999999,
+          "population_stddev": 0.0760744857725047,
+          "samples": 7
+        }
+      },
+      "journey_cumulative_latency_ms": {
+        "dpm_minus_stock_median_ms": 11.22829200000001,
+        "dpm_over_stock_median_ratio": 1.019349869028851,
+        "lmx_dpm_durable": {
+          "maximum": 755.166083,
+          "mean": 629.8936725714286,
+          "median": 591.505708,
+          "minimum": 571.464084,
+          "p95": 727.8514705999999,
+          "population_stddev": 61.89692154192798,
+          "samples": 7
+        },
+        "stock_incremental": {
+          "maximum": 598.977625,
+          "mean": 578.1314164666667,
+          "median": 580.277416,
+          "minimum": 557.133041,
+          "p95": 596.610575,
+          "population_stddev": 14.157286919987849,
+          "samples": 15
+        }
+      },
+      "memory_and_replay_shape": {
+        "canonical_memory_bytes": 150,
+        "current_input_text_bytes": 105,
+        "durable_log_bytes": 1905,
+        "lmx_full_replay_exact_token_ids": 0,
+        "lmx_full_replay_text_bytes": 105,
+        "model_visible_memory_bytes": 35,
+        "prior_committed_turns": 0
+      },
+      "operation": "remember_fact",
+      "stock_outcomes": {
+        "exact_output_bytes_equal_dpm": {
+          "failures": 0,
+          "samples": 15,
+          "success_rate": 1.0,
+          "successes": 15
+        },
+        "required_recall_correct": {
+          "failures": 0,
+          "samples": 15,
+          "success_rate": 1.0,
+          "successes": 15
+        }
+      },
+      "turn_latency_ms": {
+        "direct_full_replay_minus_stock_median_ms": 20.15595899999994,
+        "direct_full_replay_over_stock_median_ratio": 1.0347350395590786,
+        "dpm_framework_excluding_runtime": {
+          "maximum": 3.0077909999999974,
+          "mean": 2.634095142857128,
+          "median": 2.6109159999999747,
+          "minimum": 2.2689999999998918,
+          "p95": 3.004616099999998,
+          "population_stddev": 0.31630909039486116,
+          "samples": 7
+        },
+        "dpm_minus_direct_full_replay": {
+          "maximum": 18.473333000000025,
+          "mean": -6.365500142857139,
+          "median": -14.995458000000099,
+          "minimum": -17.66837600000008,
+          "p95": 14.1019958,
+          "population_stddev": 13.035778844465186,
+          "samples": 7
+        },
+        "dpm_minus_stock_median_ms": 11.22829200000001,
+        "dpm_over_stock_median_ratio": 1.019349869028851,
+        "lmx_direct_full_replay": {
+          "maximum": 772.834459,
+          "mean": 636.2591727142857,
+          "median": 600.433375,
+          "minimum": 567.561875,
+          "p95": 745.1334463000001,
+          "population_stddev": 70.32576454014907,
+          "samples": 7
+        },
+        "lmx_dpm_durable": {
+          "maximum": 755.166083,
+          "mean": 629.8936725714286,
+          "median": 591.505708,
+          "minimum": 571.464084,
+          "p95": 727.8514705999999,
+          "population_stddev": 61.89692154192798,
+          "samples": 7
+        },
+        "stock_decode": {
+          "maximum": 375.589209,
+          "mean": 358.11011106666666,
+          "median": 356.812416,
+          "minimum": 340.595458,
+          "p95": 371.9978877,
+          "population_stddev": 10.111778558817193,
+          "samples": 15
+        },
+        "stock_incremental": {
+          "maximum": 598.977625,
+          "mean": 578.1314164666667,
+          "median": 580.277416,
+          "minimum": 557.133041,
+          "p95": 596.610575,
+          "population_stddev": 14.157286919987849,
+          "samples": 15
+        },
+        "stock_prefill": {
+          "maximum": 236.86025,
+          "mean": 220.02126106666665,
+          "median": 219.000916,
+          "minimum": 208.048166,
+          "p95": 230.8139419,
+          "population_stddev": 7.13117404141452,
+          "samples": 15
+        }
+      }
+    },
+    "growing-memory/remember-8-facts": {
+      "axis_name": "fact_count",
+      "axis_value": 8,
+      "durability_latency": {
+        "cold_full_log_reduce_us": {
+          "maximum": 67.66667000000001,
+          "mean": 51.117558571428575,
+          "median": 47.08958,
+          "minimum": 44.14125,
+          "p95": 65.025542,
+          "population_stddev": 8.09976557685191,
+          "samples": 7
+        },
+        "recover_committed_without_model_ms": {
+          "maximum": 0.906708,
+          "mean": 0.7924344285714285,
+          "median": 0.7975,
+          "minimum": 0.701166,
+          "p95": 0.8809581,
+          "population_stddev": 0.06361649821695434,
+          "samples": 7
+        }
+      },
+      "journey_cumulative_latency_ms": {
+        "dpm_minus_stock_median_ms": 17629.235998,
+        "dpm_over_stock_median_ratio": 4.279825875231088,
+        "lmx_dpm_durable": {
+          "maximum": 24696.704541000003,
+          "mean": 22909.50141657143,
+          "median": 23004.288415,
+          "minimum": 21714.319501,
+          "p95": 24438.193254,
+          "population_stddev": 1028.3664514665247,
+          "samples": 7
+        },
+        "stock_incremental": {
+          "maximum": 5565.407792999999,
+          "mean": 5387.367308,
+          "median": 5375.052417,
+          "minimum": 5218.930834000001,
+          "p95": 5519.044021,
+          "population_stddev": 92.94031248389946,
+          "samples": 15
+        }
+      },
+      "memory_and_replay_shape": {
+        "canonical_memory_bytes": 970,
+        "current_input_text_bytes": 365,
+        "durable_log_bytes": 20860,
+        "lmx_full_replay_exact_token_ids": 116,
+        "lmx_full_replay_text_bytes": 2048,
+        "model_visible_memory_bytes": 294,
+        "prior_committed_turns": 8
+      },
+      "operation": "remember_fact",
+      "stock_outcomes": {
+        "exact_output_bytes_equal_dpm": {
+          "failures": 0,
+          "samples": 15,
+          "success_rate": 1.0,
+          "successes": 15
+        },
+        "required_recall_correct": {
+          "failures": 0,
+          "samples": 15,
+          "success_rate": 1.0,
+          "successes": 15
+        }
+      },
+      "turn_latency_ms": {
+        "direct_full_replay_minus_stock_median_ms": 3810.0936250000004,
+        "direct_full_replay_over_stock_median_ratio": 5.800851311145168,
+        "dpm_framework_excluding_runtime": {
+          "maximum": 5.627792000000227,
+          "mean": 4.479601285714515,
+          "median": 4.600541000000703,
+          "minimum": 3.7068749999998545,
+          "p95": 5.380467200000111,
+          "population_stddev": 0.6105068354055154,
+          "samples": 7
+        },
+        "dpm_minus_direct_full_replay": {
+          "maximum": 382.3233339999997,
+          "mean": 5.586202285714275,
+          "median": 17.87616699999944,
+          "minimum": -339.1752919999999,
+          "p95": 299.2959711999996,
+          "population_stddev": 203.16576528425736,
+          "samples": 7
+        },
+        "dpm_minus_stock_median_ms": 3913.51425,
+        "dpm_over_stock_median_ratio": 5.9311649181056,
+        "lmx_direct_full_replay": {
+          "maximum": 5275.221167,
+          "mean": 4770.249589285714,
+          "median": 4603.722375,
+          "minimum": 4364.429666,
+          "p95": 5260.492391899999,
+          "population_stddev": 322.9497682745646,
+          "samples": 7
+        },
+        "lmx_dpm_durable": {
+          "maximum": 5157.639583,
+          "mean": 4775.835791571429,
+          "median": 4707.143,
+          "minimum": 4395.557958,
+          "p95": 5154.7689832,
+          "population_stddev": 277.33781193486135,
+          "samples": 7
+        },
+        "stock_decode": {
+          "maximum": 389.273375,
+          "mean": 359.74938886666666,
+          "median": 355.57875,
+          "minimum": 343.059458,
+          "p95": 387.5556331,
+          "population_stddev": 14.938694989637472,
+          "samples": 15
+        },
+        "stock_incremental": {
+          "maximum": 876.978917,
+          "mean": 798.9284251333333,
+          "median": 793.62875,
+          "minimum": 764.974708,
+          "p95": 850.3735795,
+          "population_stddev": 31.382535440952335,
+          "samples": 15
+        },
+        "stock_prefill": {
+          "maximum": 487.705459,
+          "mean": 439.17901406666664,
+          "median": 435.323791,
+          "minimum": 419.024709,
+          "p95": 467.28147149999995,
+          "population_stddev": 17.98036782572195,
+          "samples": 15
+        }
+      }
+    }
+  },
+  "verification": {
+    "all_content_token_ids_equal_for_exact_output_samples_after_terminal_stop_normalization": true,
+    "all_model_free_recoveries_equal": true,
+    "api_semantics": "DPM exact processed history can include the terminal stop token; stock Responses omits it. Only a configured terminal stop suffix is removed before comparing generated content token IDs.",
+    "compared_exact_output_stock_samples": 75,
+    "content_token_mismatches": 0,
+    "dpm_all_required_memory_recalls_correct": true,
+    "independent_dpm_stores_reproduced_request_memory_output_and_tokens": true,
+    "model_file_unchanged": true,
+    "stock_all_required_memory_recalls_correct": false,
+    "stock_required_memory_recall_success_rate": 0.75,
+    "terminal_stop_sequences_removed_when_present": [
+      [
+        106
+      ]
+    ],
+    "token_comparison_skipped_for_output_difference": 15,
+    "unique_decision_outputs": [
+      "Ada Lovelace",
+      "Ada LovelaceDPM1\nUse MEMORY for INPUT.\nMEMORYD",
+      "MEMORY 294\n{\"benchmark.anchor\":\"Ada Lovelace\",\"memory",
+      "MEMORY 35\n{\"benchmark.anchor\":\"Ada Lovelace\"}\nK"
+    ]
+  }
+}

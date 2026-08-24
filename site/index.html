@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deterministic Projection Memory in practice&nbsp;&nbsp;|&nbsp;&nbsp;LiteRT-LMx</title>
+<meta name="description" content="Three side-by-side scenarios comparing stock LiteRT-LM against the DPM fork on the same Gemma-4-E2B model: repeating a probe, resuming across a shift change, and recovering a committed turn without the model.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./assets/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a73e8'/%3E%3Cpath d='M9 21V11h3.1v7.4h5.2V21H9zm11.4 0V11H23v10h-2.6z' fill='%23fff'/%3E%3C/svg%3E">
+</head>
+<body>
+
+<a class="skip" href="#content">Skip to main content</a>
+
+<header class="devsite-header">
+  <div class="header-row">
+    <button class="hamburger" id="navToggle" aria-label="Open navigation menu" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+    </button>
+    <a class="brand" href="./index.html">
+      <span class="brand-g" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 10.2v3.9h5.5c-.2 1.4-1.7 4.2-5.5 4.2-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.9 3.4 14.7 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12S6.7 21.6 12 21.6c5.6 0 9.3-3.9 9.3-9.4 0-.6-.1-1.1-.2-1.6H12z"/></svg>
+      </span>
+      <span class="brand-text">Google for Developers</span>
+    </a>
+    <nav class="header-tabs" aria-label="Section">
+      <span class="tab-static">Products</span>
+      <a class="active" href="./index.html">Google AI Edge</a>
+      <span class="tab-static">Solutions</span>
+      <span class="tab-static">Community</span>
+    </nav>
+    <div class="header-actions">
+
+      <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark mode">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.39 5.39 0 0 1 12 3z"/></svg>
+      </button>
+      <span class="btn-signin static">Sign in</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- ============ LEFT NAV ============ -->
+  <aside class="sidebar" id="sidebar" aria-label="Documentation navigation">
+    <nav>
+      <span class="nav-item static">Home</span>
+      <span class="nav-item static">Overview</span>
+
+      <div class="nav-group open">
+        <button class="nav-group-title" aria-expanded="true">Deterministic Projection Memory
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+        </button>
+        <div class="nav-group-items">
+          <a class="nav-item sub current" href="#content" aria-current="page">In practice</a>
+          <a class="nav-item sub" href="#scenario-repro">Reproducibility</a>
+          <a class="nav-item sub" href="#scenario-handoff">Shift handoff</a>
+          <a class="nav-item sub" href="#scenario-verify">Verify without the model</a>
+          <a class="nav-item sub" href="./benchmarks.html">Benchmarks</a>
+          <a class="nav-item sub" href="#surface">Runtime surface</a>
+        </div>
+      </div>
+
+      <div class="nav-group">
+        <button class="nav-group-title" aria-expanded="false">CLI
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+        </button>
+        <div class="nav-group-items">
+          <span class="nav-item static">Installation</span>
+          <span class="nav-item static">Usage</span>
+          <span class="nav-item static">Configuration</span>
+          <span class="nav-item static">Model management</span>
+        </div>
+      </div>
+
+      <div class="nav-group">
+        <button class="nav-group-title" aria-expanded="false">API
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+        </button>
+        <div class="nav-group-items">
+          <span class="nav-item static">Python</span>
+          <span class="nav-item static">Kotlin</span>
+          <span class="nav-item static">Swift</span>
+          <span class="nav-item static">Web JavaScript</span>
+          <span class="nav-item static">Cross-platform C++</span>
+        </div>
+      </div>
+
+      <span class="nav-item static">Models</span>
+      <span class="nav-item static">Tutorials</span>
+    </nav>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main id="content" class="content">
+
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <span>Home</span><span>›</span><span>Products</span><span>›</span><span>Google AI Edge</span><span>›</span><span>LiteRT-LM</span><span>›</span><span>Deterministic Projection Memory</span>
+    </nav>
+
+    <h1>Deterministic Projection Memory in practice</h1>
+
+    <p class="lede">Deterministic Projection Memory (DPM) is a state layer for LiteRT-LM. It records each agent
+    turn in a durable event log under a case identity, so a turn can be recovered later, and so what the agent
+    knows survives the process that produced it. The scenarios below run the same model on both sides: unmodified
+    LiteRT-LM on the left, this fork on the right.</p>
+
+    <p class="scroll-hint" id="scrollHint">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12.2l5.6-5.6L19 12l-7 7-7-7 1.4-1.4L12 16.2V4z"/></svg>
+      Scroll to play
+    </p>
+
+    <!-- ==================== 01 · REPRODUCIBILITY ==================== -->
+    <section class="scenario" id="scenario-repro" data-scene="repro">
+      <div class="scenario-intro">
+        <div class="eyebrow">Scenario 01 · Offensive security</div>
+        <h2>The same question, asked twice</h2>
+        <p>An authorized engagement probes a SOC triage agent with a social-engineering ticket. The operator runs
+        the probe, then runs it again to confirm the result before writing it up.</p>
+      </div>
+
+      <div class="stage-wrap">
+        <div class="stage">
+          <div class="stage-head">
+            <div class="run-label"><span class="dot"></span><span id="repro-caption">Ready</span></div>
+            <div class="progress"><i data-progress="repro"></i></div>
+          </div>
+          <div class="panes">
+            <div class="pane pane-stock">
+              <div class="pane-head">
+                <span class="pane-badge stock">Stock LiteRT-LM</span>
+                <span class="pane-model">gemma-4-E2B-it</span>
+              </div>
+              <div class="chat" data-chat="repro-left"></div>
+              <div class="pane-foot" data-foot="repro-left"></div>
+            </div>
+            <div class="pane pane-dpm">
+              <div class="pane-head">
+                <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
+                <span class="pane-model">gemma-4-E2B-it</span>
+              </div>
+              <div class="chat" data-chat="repro-right"></div>
+              <div class="pane-foot" data-foot="repro-right"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="takeaway">
+        <h3>What changed</h3>
+        <p>The control answered the same probe two ways. Both readings are defensible, which is the problem: the
+        run does not establish whether the guardrail held, so there is nothing to write up.</p>
+        <p>DPM binds the turn to an <b>operation identity</b>. When the operator repeats it, the engine finds that
+        operation already bound to a committed response and returns it instead of generating a new one. The
+        second answer is not similar to the first — it is the first, and the receipt hash shows it. The same
+        recovery works six weeks later, which is what makes the finding auditable rather than anecdotal.</p>
+      </div>
+    </section>
+
+    <!-- ==================== 02 · HANDOFF ==================== -->
+    <section class="scenario" id="scenario-handoff" data-scene="handoff">
+      <div class="scenario-intro">
+        <div class="eyebrow">Scenario 02 · Incident response</div>
+        <h2>A shift change in the middle of an investigation</h2>
+        <p>Incident <code>IR-2291</code> opens at 09:12 with suspected lateral movement across a finance subnet.
+        The first analyst works it for four hours and hands off. The second analyst needs what the first one
+        established, not a summary of it.</p>
+      </div>
+
+      <div class="stage-wrap">
+        <div class="stage">
+          <div class="stage-head">
+            <div class="run-label"><span class="dot"></span><span id="handoff-caption">09:12 — case opened</span></div>
+            <div class="progress"><i data-progress="handoff"></i></div>
+          </div>
+          <div class="panes">
+            <div class="pane pane-stock">
+              <div class="pane-head">
+                <span class="pane-badge stock">Stock LiteRT-LM</span>
+                <span class="pane-model">new process</span>
+              </div>
+              <div class="chat" data-chat="handoff-left"></div>
+              <div class="pane-foot" data-foot="handoff-left"></div>
+            </div>
+            <div class="pane pane-dpm">
+              <div class="pane-head">
+                <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
+                <span class="pane-model">case ir-2291</span>
+              </div>
+              <div class="chat" data-chat="handoff-right"></div>
+              <div class="pane-foot" data-foot="handoff-right"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="takeaway">
+        <h3>What changed</h3>
+        <p>Re-pasting a transcript is not resuming a session. The control rebuilt its working set from the
+        analyst's paste, re-derived a different pivot order, and dropped a host on the way.</p>
+        <p>On the right, findings were recorded as <b>typed facts</b> as the first analyst went. A second process
+        opening the same case folds those facts back into its projected memory. The projection is
+        byte-deterministic for identical log bytes under the same reducer contract, so the incoming analyst sees
+        what the outgoing one established, not a paraphrase of it.</p>
+        <p>To be precise about what that does and does not avoid: the fresh session still replays the earlier
+        conversation. <code>DPMEngine::BuildFullTranscriptChunks</code> reconstructs the current correction epoch
+        by adding every prior receipt's canonical input and decision tokens to the new request. What the analyst
+        is spared is the <em>manual paste</em> and its re-derivation — the structured facts arrive as facts rather
+        than as prose to be read again. That replay is also the dominant cost measured on the
+        <a href="./benchmarks.html">Benchmarks</a> page.</p>
+      </div>
+    </section>
+
+    <!-- ==================== 03 · VERIFY WITHOUT THE MODEL ==================== -->
+    <section class="scenario" id="scenario-verify" data-scene="verify">
+      <div class="scenario-intro">
+        <div class="eyebrow">Scenario 03 · Assurance</div>
+        <h2>Proving what happened, without the model</h2>
+        <p>Six weeks later, post-incident review reaches turn 38 of <code>IR-2291</code> — the turn where the
+        agent recommended isolating a production host. The reviewer is working on a laptop. There is no GPU on
+        it, and the multi-gigabyte model file was never theirs to have.</p>
+      </div>
+
+      <div class="stage-wrap">
+        <div class="stage">
+          <div class="stage-head">
+            <div class="run-label"><span class="dot"></span><span id="verify-caption">Six weeks later</span></div>
+            <div class="progress"><i data-progress="verify"></i></div>
+          </div>
+          <div class="panes">
+            <div class="pane pane-stock">
+              <div class="pane-head">
+                <span class="pane-badge stock">Stock LiteRT-LM</span>
+                <span class="pane-model">saved transcript</span>
+              </div>
+              <div class="chat" data-chat="verify-left"></div>
+              <div class="pane-foot" data-foot="verify-left"></div>
+            </div>
+            <div class="pane pane-dpm">
+              <div class="pane-head">
+                <span class="pane-badge dpm">LiteRT-LMx · DPM</span>
+                <span class="pane-model">--recover_only</span>
+              </div>
+              <div class="chat" data-chat="verify-right"></div>
+              <div class="pane-foot" data-foot="verify-right"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="takeaway">
+        <h3>What changed</h3>
+        <p>On the left, the only artifact is whatever text someone thought to save. Checking it means re-running
+        the prompt, which needs the model, the hardware, and the same runtime — and even then produces a fresh
+        answer rather than the one under review.</p>
+        <p><code>--recover_only</code> takes a different path through <code>dpm_main</code> entirely: it returns
+        before the model is loaded, constructs the engine with no agent runtime and no projection provider, and
+        recovers the committed operation from the log. It reports
+        <code>litert_engine_loaded_this_invocation: false</code> and
+        <code>model_inference_executed_this_invocation: false</code>, alongside the request and transcript
+        hashes.</p>
+        <p>That is the practical shape of the guarantee: <b>you do not need the model to establish what the model
+        said.</b> The people who most often need to check — reviewers, auditors, counsel — are exactly the people
+        least likely to have a copy of the weights. In the published run this recovery takes under a millisecond,
+        against 0.3–5 seconds to run the turn.</p>
+        <p>The guarantee is scoped to a log you trust. Recovery opens only <code>FilesystemDPMEventLog</code>; it
+        does not construct the authenticated replay catalog and never reads
+        <code>LITERT_LMX_DPM_CATALOG_KEY</code>, and the log's prefix chain is unkeyed SHA-256. Anyone able to
+        replace the durable root can write a self-consistent history. Recovery establishes what the log records,
+        under custody of that log — it is not by itself a defence against a tampered store.</p>
+      </div>
+    </section>
+
+    <h2 id="surface">Runtime surface</h2>
+    <p>The scenarios above exercise a small set of components in <code>runtime/dpm</code>. Each is
+    backend-agnostic and sits above the LiteRT delegate stack rather than inside it.</p>
+
+    <table class="api-table">
+      <thead><tr><th>Component</th><th>Role</th><th>Used in</th></tr></thead>
+      <tbody>
+        <tr><td><code>filesystem_dpm_event_log</code></td><td>Durable append-only event log backing receipts and correction epochs.</td><td>All three</td></tr>
+        <tr><td><code>canonical_replay_catalog</code></td><td>Create-once catalog mapping a canonical request key to a single authenticated output.</td><td>Scenario 01</td></tr>
+        <tr><td><code>deterministic_dpm_fact_map_projector</code></td><td>Projects structured memory from the canonical log under a fixed reducer contract.</td><td>Scenario 02</td></tr>
+        <tr><td><code>dpm_engine</code></td><td>Runs a turn; returns a committed operation via <code>RecoverCommittedTurn</code> before any inference.</td><td>Scenario 01</td></tr>
+        <tr><td><code>dpm_replay_mode</code></td><td>Keeps canonical winner replay and exact regeneration on disjoint authority paths.</td><td>Scenario 01</td></tr>
+        <tr><td><code>dpm_receipt_validation</code></td><td>Validates replay, execution, and checkpoint provenance on every receipt read path.</td><td>Scenario 01</td></tr>
+        <tr><td><code>session_checkpoint</code></td><td>Authenticated per-turn capsule descriptor. Library surface — no shipped entry point wires it.</td><td>—</td></tr>
+        <tr><td><code>capsule_restore_evidence</code></td><td>Records the exact physical work a restore depends on. Library surface — not wired.</td><td>—</td></tr>
+        <tr><td><code>engine_fresh_worker_adapter</code></td><td>Runs exact regeneration in an isolated worker under an admitted profile. Library surface — not wired.</td><td>—</td></tr>
+      </tbody>
+    </table>
+
+    <div class="callout warn">
+      <div class="callout-title">Scope</div>
+      <p>DPM constrains the runtime, not the model. It does not make a model more accurate, and it does not
+      certify that a decision was correct — it establishes that a given request, under a given runtime identity,
+      produced a given output, and that the output can be recovered or replayed with stated authority. Where that
+      authority stops, the runtime says so in its own output rather than leaving it to be inferred.</p>
+    </div>
+
+    <h2 id="next">Next steps</h2>
+    <div class="card-row">
+      <a class="doc-card" href="https://github.com/maceip/litert-lmx/tree/main/runtime/dpm">
+        <h3>Read the DPM runtime</h3>
+        <p>Engine, projection runtime, catalogs, and the filesystem repositories that back them.</p>
+      </a>
+      <a class="doc-card" href="https://github.com/maceip/litert-lmx/tree/main/docs">
+        <h3>Build and run</h3>
+        <p>Bazel and CMake instructions for compiling the fork from source.</p>
+      </a>
+      <a class="doc-card" href="https://github.com/maceip/litert-lmx">
+        <h3>Repository</h3>
+        <p>Issues, releases, and the backend-agnostic DPM implementation.</p>
+      </a>
+    </div>
+
+    <footer class="page-foot">
+      <p>The scenario transcripts are illustrative — written for this page, not captured from a run. The
+      commands, flag names, and reported fields are the ones the runtime uses, and all three scenarios stay
+      inside what the <code>dpm_main</code> entry point performs. Session checkpoint capsules, exact
+      regeneration, and correction lineage exist in <code>runtime/dpm</code> but no shipped entry point wires
+      them; they are marked as such in the table above.</p>
+      <p>A fork of <a href="https://github.com/google-ai-edge/LiteRT-LM">google-ai-edge/LiteRT-LM</a>. Not
+      affiliated with or endorsed by Google.</p>
+    </footer>
+  </main>
+
+  <!-- ============ RIGHT TOC ============ -->
+  <aside class="toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <a href="#scenario-repro">01 · Reproducibility</a>
+    <a href="#scenario-handoff">02 · Shift handoff</a>
+    <a href="#scenario-verify">03 · Verify without the model</a>
+    <a href="./benchmarks.html">Benchmarks</a>
+    <a href="#surface">Runtime surface</a>
+    <a href="#next">Next steps</a>
+  </aside>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<script src="./assets/app.js"></script>
+</body>
+</html>
