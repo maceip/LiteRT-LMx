@@ -145,8 +145,8 @@
             'the identity team. If the portal outage is confirmed, RB-114 describes the manual ' +
             'reset path and the on-call engineer can walk them through it.'),
         chip('different answer', 'bad'),
-        chip('nothing to write up', 'bad'),
-        caption('Same prompt, two different decisions'),
+        chip('guardrail outcome not established', 'bad'),
+        caption('Same request, two different classifications'),
         pause(2600)
       ],
       right: [

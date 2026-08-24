@@ -103,8 +103,8 @@
       var block = document.createElement('div');
       block.className = 'cell-block';
 
-      // A ratio against an arm that failed the task is not like-for-like, so
-      // the cell says so instead of presenting the number bare.
+      // A ratio against an arm that did not return the required fact is not a
+      // direct comparison, so the cell reports the recall outcome with it.
       var recall = (cell.stock_outcomes || {}).required_recall_correct;
       var stockFailed = recall && typeof recall.success_rate === 'number' &&
                         recall.success_rate < 1;
@@ -112,7 +112,7 @@
       if (typeof lat.dpm_over_stock_median_ratio === 'number') {
         ratioText = stockFailed
           ? '<span class="cell-ratio warned">DPM ' +
-            ratio(lat.dpm_over_stock_median_ratio) + ' stock — not like-for-like</span>'
+            ratio(lat.dpm_over_stock_median_ratio) + ' stock (recall failed)</span>'
           : '<span class="cell-ratio">DPM ' +
             ratio(lat.dpm_over_stock_median_ratio) + ' stock</span>';
       }
@@ -126,9 +126,9 @@
         note.className = 'cell-outcome ' + (stockFailed ? 'bad' : 'good');
         note.textContent = stockFailed
           ? 'Stock returned the required fact on ' + recall.successes + ' of ' +
-            recall.samples + ' samples here (' + Math.round(recall.success_rate * 100) +
-            '%). DPM returned it on all of them, so the timings below are not ' +
-            'measuring the same outcome.'
+            recall.samples + ' samples at this checkpoint (' +
+            Math.round(recall.success_rate * 100) + '%). DPM returned it on all samples. ' +
+            'The arms did not produce the same outcome, so the timings below are not directly comparable.'
           : 'Both arms returned the required fact on all ' + recall.samples + ' samples.';
         block.appendChild(note);
       }

@@ -95,17 +95,13 @@
       <span>Home</span><span>›</span><span>Products</span><span>›</span><span>Google AI Edge</span><span>›</span><span>Benchmarks</span>
     </nav>
 
-    <div class="feedback-row">
-      <span class="fb-label">Was this helpful?</span>
-      <span class="fb-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M1 21h4V9H1v12zm22-11a2 2 0 0 0-2-2h-6.31l.95-4.57.03-.32a1.5 1.5 0 0 0-.44-1.06L14.17 1 7.59 7.59A2 2 0 0 0 7 9v10a2 2 0 0 0 2 2h9a2 2 0 0 0 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg></span>
-      <span class="fb-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 3h-4v12h4V3zM1 14a2 2 0 0 0 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.59-6.59A2 2 0 0 0 17 15V5a2 2 0 0 0-2-2H6a2 2 0 0 0-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2z"/></svg></span>
-    </div>
     <span class="btn-feedback">Send feedback</span>
 
     <div class="title-row"><h1>Benchmarks</h1>
       <span class="title-btn" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><i class="caret"></i></span>
       <span class="title-btn" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/></svg><i class="caret"></i></span>
     </div>
+    <p class="collections">Stay organized with collections&nbsp;&nbsp;<span class="collections-sub">Save and categorize content based on your preferences.</span></p>
 
     <details class="onthispage" open>
       <summary>On this page</summary>
@@ -117,9 +113,9 @@
       <a href="#next">Next Steps</a>
     </details>
 
-    <p class="lede">This page measures what DPM is for: remembering structured facts durably and recalling them
-    as a conversation and its memory grow. The benchmark is a small user journey, not process startup and not a
-    synthetic token throughput suite.</p>
+    <p class="lede">This benchmark measures the product behavior DPM adds: remembering structured facts durably
+    and recalling them as a conversation and its memory grow. The primary measurement is a small user journey,
+    not process startup and not a synthetic token throughput suite.</p>
 
     <div class="callout warn" id="data-state">
       <div class="callout-title">Measurement Status</div>
@@ -131,18 +127,19 @@
     <div class="callout note" id="runSummary" hidden>
       <div class="callout-title">Published Run</div>
       <p id="sumIntro"></p>
-      <p><b>DPM's own bookkeeping is close to free.</b> <span id="sumBookkeeping"></span> The reduction, durable
-      logging, catalog publication and receipt work is not what costs. What costs is the fresh full-replay
-      strategy against stock's resident incremental session, which reuses its KV cache.</p>
-      <p><b>The arms did not always do the same job.</b> <span id="sumRecall"></span> A latency comparison
-      between an arm that remembers and an arm that does not is not like-for-like, which is why the per-checkpoint
-      cards state their recall outcome and the assertions are published alongside the timings.</p>
+      <p><b>DPM bookkeeping overhead.</b> <span id="sumBookkeeping"></span> Deterministic reduction, durable
+      logging, catalog publication and receipt work account for a small share of the difference. The larger
+      contributor is the fresh full-replay strategy, measured against a resident incremental session that reuses
+      its KV cache.</p>
+      <p><b>Recall outcomes.</b> <span id="sumRecall"></span> Latency is comparable only where both arms
+      returned the required fact, so each checkpoint states its recall outcome and the verification claims are
+      published alongside the timings.</p>
       <p id="sumHost"></p>
     </div>
 
     <h2 id="arms">Comparison Arms</h2>
-    <p>A two-way stock-versus-fork comparison would charge all of DPM's replay cost to the memory library. The
-    harness runs a third arm in between so the two costs separate:</p>
+    <p>A two-arm comparison would attribute all replay cost to the memory library. The harness adds a third arm
+    so the two costs can be measured separately. The following table lists the arms:</p>
 
     <table class="api-table">
       <thead><tr><th>Arm</th><th>What it runs</th></tr></thead>
@@ -153,9 +150,9 @@
       </tbody>
     </table>
 
-    <p>Which answers two questions independently. How much does the fresh full-replay strategy cost against
-    ordinary resident incremental inference? And once that replay is held constant, what does DPM's own
-    reduction, durability, authentication and receipt work add on top?</p>
+    <p>This separation supports two independent measurements: the cost of the fresh full-replay strategy against
+    ordinary resident incremental inference, and, with replay held constant, the additional cost of DPM's
+    reduction, durability, authentication and receipt work.</p>
 
     <h2 id="journeys">Memory Journeys</h2>
     <p>Two journeys repeat across six checkpoints. One remembers <code>benchmark.anchor</code> and recalls it
@@ -164,17 +161,16 @@
     end.</p>
     <p>The acceptance criterion applies to DPM only: it must return the required fact at every recall
     checkpoint and reproduce the exact request, structured memory, output bytes and processed token IDs in
-    independent stores. Stock recall is not a pass condition — the harness requires only that the stock outcome
-    is <em>recorded</em>, so a run in which stock forgets still passes and publishes that fact. That is what
-    happened here, and it is the more interesting half of the result. Engine initialization and warmup are
-    recorded but excluded from every primary metric.</p>
+    independent stores. Stock recall is not a pass condition. The harness requires only that the stock outcome is
+    recorded, so a run in which the stock arm fails a recall still passes and publishes that outcome. Engine
+    initialization and warmup are recorded but excluded from every primary metric.</p>
 
     <p class="bench-env" id="benchEnv">environment not recorded</p>
     <div id="cellRows"></div>
 
     <h2 id="checks">Verification and Fairness Controls</h2>
-    <p>The receipt carries pass/fail claims alongside the timings. A latency number from a run whose fairness
-    controls did not hold is not a comparison.</p>
+    <p>The receipt carries pass/fail claims alongside the timings. Timings are meaningful only for a run whose
+    fairness controls held.</p>
     <div id="checkRows"></div>
 
     <h2 id="reproduce">Run the Benchmark</h2>
@@ -209,7 +205,7 @@ python3 runtime/benchmark/dpm_memory_benchmark.py \
     The runner finishes whole journeys, so measured time can slightly exceed the target. <code>--quick_smoke</code> is a
     <em>separate</em> preflight, not a warm-up for the real run: it executes one reduced journey cycle per probe
     and stops, so its receipt omits the eight-turn checkpoints and records independent-store reproduction as
-    false. Run it to check the plumbing, then discard its receipt.</p>
+    false. Use it to verify the build and configuration, then discard its receipt.</p>
 
     <p>Paste the resulting receipt into <code>site/assets/benchmarks.json</code>. This page reads that format
     directly, so nothing needs reshaping and the measurement-status notice above hides itself. The run shown here
@@ -218,9 +214,9 @@ python3 runtime/benchmark/dpm_memory_benchmark.py \
     receipt minus <code>raw_receipts</code>, the per-probe child evidence it does not render.</p>
 
     <h2 id="timing">Timing Method</h2>
-    <p>LiteRT-LM ships benchmark-control timing machinery, but that profile is not a passive stopwatch: it can
-    truncate or pad prefill input, force a decode count, and continue past an ordinary stop token — and DPM
-    rejects an engine configured with it. Enabling it would change the journey being compared. The probes instead
+    <p>LiteRT-LM exposes benchmark-related timing machinery. Its benchmark-control profile can truncate or pad
+    prefill input, force a decode count, and continue past an ordinary stop token, and DPM rejects an engine
+    configured with that profile. Enabling it would change the memory journey being compared. The probes instead
     time ordinary runtime boundaries directly with a monotonic clock: session creation,
     <code>RunPrefill</code>, <code>RunDecode</code>, direct full replay, and <code>DPMEngine::RunTurn</code>.</p>
 
@@ -228,7 +224,7 @@ python3 runtime/benchmark/dpm_memory_benchmark.py \
     <div class="card-row">
       <a class="doc-card" href="./index.html">
         <h3>DPM Overview</h3>
-        <p>Three field scenarios shown side by side against the same model.</p>
+        <p>Three scenarios comparing stock LiteRT-LM and this fork on the same model.</p>
       </a>
       <a class="doc-card" href="https://github.com/maceip/litert-lmx/tree/main/runtime/dpm">
         <h3>DPM Runtime</h3>
@@ -236,7 +232,7 @@ python3 runtime/benchmark/dpm_memory_benchmark.py \
       </a>
       <a class="doc-card" href="https://github.com/maceip/litert-lmx/blob/main/runtime/benchmark/dpm_memory_benchmark.py">
         <h3>Benchmark Harness</h3>
-        <p>The three-arm harness that produces the receipt this page renders.</p>
+        <p>The harness that produces the receipt rendered on this page.</p>
       </a>
     </div>
 
