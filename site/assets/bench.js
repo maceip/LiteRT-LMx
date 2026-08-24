@@ -372,9 +372,12 @@
     if (data.format_version !== 1) return false;
     if (data.status !== 'passed') return false;
     if ((data.measurement || {}).quick_smoke === true) return false;
-    var present = data.summary_by_cell || {};
+    // The harness compares cell sets for equality, so a receipt carrying the
+    // six expected IDs plus extras is a different workload, not this one.
+    var present = Object.keys(data.summary_by_cell || {});
+    if (present.length !== EXPECTED_CELLS.length) return false;
     var hasAll = EXPECTED_CELLS.every(function (id) {
-      return Object.prototype.hasOwnProperty.call(present, id);
+      return present.indexOf(id) !== -1;
     });
     if (!hasAll) return false;
     var v = data.verification || {};
