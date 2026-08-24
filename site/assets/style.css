@@ -490,3 +490,19 @@ pre code { background: none; padding: 0; font-size: inherit; }
   .cell-extra { flex-direction: column; gap: 4px; }
 }
 .check-value { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
+.cell-ratio.warned { color: var(--amber); }
+.cell-outcome {
+  font-size: 12.5px; line-height: 1.5; margin: -4px 0 12px;
+  padding: 8px 10px; border-radius: 6px;
+}
+.cell-outcome.good { color: var(--fg-2); background: var(--bg-sub); }
+.cell-outcome.bad { color: var(--fg); background: var(--amber-bg); }
+/* Devsite chrome we reproduce visually but have no destination for: shown,
+   not offered as a control. */
+.tab-static {
+  font-family: var(--font-ui); font-size: 14px; color: var(--fg-3);
+  padding: 0 12px; display: flex; align-items: center; cursor: default;
+}
+.btn-signin.static { cursor: default; opacity: .55; }
+.nav-item.static { color: var(--fg-3); cursor: default; }
+.nav-item.static:hover { background: none; color: var(--fg-3); }

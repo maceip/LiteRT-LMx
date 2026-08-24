@@ -103,15 +103,35 @@
       var block = document.createElement('div');
       block.className = 'cell-block';
 
+      // A ratio against an arm that failed the task is not like-for-like, so
+      // the cell says so instead of presenting the number bare.
+      var recall = (cell.stock_outcomes || {}).required_recall_correct;
+      var stockFailed = recall && typeof recall.success_rate === 'number' &&
+                        recall.success_rate < 1;
+      var ratioText = '';
+      if (typeof lat.dpm_over_stock_median_ratio === 'number') {
+        ratioText = stockFailed
+          ? '<span class="cell-ratio warned">DPM ' +
+            ratio(lat.dpm_over_stock_median_ratio) + ' stock — not like-for-like</span>'
+          : '<span class="cell-ratio">DPM ' +
+            ratio(lat.dpm_over_stock_median_ratio) + ' stock</span>';
+      }
       var head = document.createElement('div');
       head.className = 'cell-head';
-      head.innerHTML =
-        '<span class="cell-name">' + cellTitle(id, cell) + '</span>' +
-        '<span class="cell-ratio">' +
-        (typeof lat.dpm_over_stock_median_ratio === 'number'
-          ? 'DPM ' + ratio(lat.dpm_over_stock_median_ratio) + ' stock'
-          : '') + '</span>';
+      head.innerHTML = '<span class="cell-name">' + cellTitle(id, cell) + '</span>' + ratioText;
       block.appendChild(head);
+
+      if (recall && typeof recall.success_rate === 'number') {
+        var note = document.createElement('div');
+        note.className = 'cell-outcome ' + (stockFailed ? 'bad' : 'good');
+        note.textContent = stockFailed
+          ? 'Stock returned the required fact on ' + recall.successes + ' of ' +
+            recall.samples + ' samples here (' + Math.round(recall.success_rate * 100) +
+            '%). DPM returned it on all of them, so the timings below are not ' +
+            'measuring the same outcome.'
+          : 'Both arms returned the required fact on all ' + recall.samples + ' samples.';
+        block.appendChild(note);
+      }
 
       ARMS.forEach(function (a, i) {
         var row = document.createElement('div');
@@ -209,6 +229,80 @@
     });
   }
 
+  // The narrative figures are derived from whatever receipt is loaded, so
+  // swapping benchmarks.json can never leave prose describing a different run.
+  function renderSummary(data) {
+    var box = document.getElementById('runSummary');
+    if (!box) return;
+    var cells = data.summary_by_cell || {};
+    var ids = Object.keys(cells);
+    if (!ids.length) return;
+
+    var m = data.measurement || {};
+    var secs = (data.scope && data.scope.actual_comparison_seconds) || 0;
+    var model = ((data.artifacts || {}).model || {}).path || '';
+    var modelName = model.split('/').pop().replace('.litertlm', '') || 'the model';
+
+    var books = [], ratios = [], failedCells = [], totalS = 0, totalN = 0;
+    ids.forEach(function (id) {
+      var c = cells[id], lat = c.turn_latency_ms || {};
+      var bk = (lat.dpm_minus_direct_full_replay || {}).median;
+      if (typeof bk === 'number') books.push(bk);
+      if (typeof lat.dpm_over_stock_median_ratio === 'number') {
+        ratios.push(lat.dpm_over_stock_median_ratio);
+      }
+      var r = (c.stock_outcomes || {}).required_recall_correct;
+      if (r && typeof r.success_rate === 'number') {
+        // The rate the harness publishes counts recall checkpoints only;
+        // including the remember turns would report a different denominator.
+        if (RECALL_OPS[c.operation]) { totalS += r.successes; totalN += r.samples; }
+        if (r.success_rate < 1) failedCells.push(cellTitle(id, c));
+      }
+    });
+
+    var absMax = books.length ? Math.max.apply(null, books.map(Math.abs)) : null;
+    var faster = books.filter(function (b) { return b < 0; }).length;
+
+    document.getElementById('sumIntro').innerHTML =
+      'The figures below come from a ' + (secs ? Math.round(secs) + '-second ' : '') +
+      modelName + (m.backend ? ' ' + m.backend.toUpperCase() : '') + ' run across ' +
+      ids.length + ' checkpoints.';
+
+    document.getElementById('sumBookkeeping').textContent = absMax === null ? '' :
+      'Holding full replay constant, durable DPM lands within about ' + absMax.toFixed(0) +
+      ' ms of direct full replay, and on ' + faster + ' of ' + books.length +
+      ' checkpoints it is faster.' +
+      (ratios.length ? ' Against stock the ratio runs from ' + ratio(Math.min.apply(null, ratios)) +
+        ' to ' + ratio(Math.max.apply(null, ratios)) + '.' : '');
+
+    // Prefer the rate the receipt publishes over anything recomputed here.
+    var published = (data.verification || {}).stock_required_memory_recall_success_rate;
+    var pct = typeof published === 'number'
+      ? Math.round(published * 100)
+      : (totalN ? Math.round((totalS / totalN) * 100) : null);
+
+    document.getElementById('sumRecall').textContent = !totalN ? '' :
+      'Stock incremental returned the required fact on ' + totalS + ' of ' + totalN +
+      ' recall samples (' + pct + '%)' +
+      (failedCells.length
+        ? ', with the failures concentrated in ' + failedCells.join(' and ') + '. '
+        : '. ') +
+      'DPM returned it on all of them and reproduced the exact request, structured memory, ' +
+      'output bytes and processed token IDs in independent stores.';
+
+    var host = data.host || {};
+    document.getElementById('sumHost').innerHTML =
+      'Read the millisecond figures as a within-run comparison between arms, not a portable ' +
+      'performance number. The receipt pins the model artifact by hash and both source revisions ' +
+      'by commit, but its host record identifies only the platform (<code>' +
+      (host.platform || 'unrecorded') + '</code>' +
+      (host.logical_cpu_count ? ', ' + host.logical_cpu_count + ' logical CPUs' : '') +
+      ') — not the processor generation, clock behaviour, or thermal profile. Ratios between the ' +
+      'three arms on one machine carry over; the absolute latencies do not.';
+
+    box.hidden = false;
+  }
+
   function renderEnvironment(data) {
     var m = data.measurement || {};
     var art = (data.artifacts && data.artifacts.model) || {};
@@ -235,8 +329,21 @@
     });
   }
 
-  function hasRun(data) {
-    return Object.keys(data.summary_by_cell || {}).length > 0;
+  var EXPECTED_CELLS = 6;
+
+  var RECALL_OPS = { recall_fixed_memory: true, recall_growing_memory: true };
+
+  // A --quick_smoke receipt carries a subset of checkpoints and records
+  // independent-store reproduction as false. Only a complete, passing run of
+  // the expected schema clears the measurement-status notice.
+  function hasCompleteRun(data) {
+    if (data.format_version !== 1) return false;
+    if (data.status !== 'passed') return false;
+    if ((data.measurement || {}).quick_smoke === true) return false;
+    if (Object.keys(data.summary_by_cell || {}).length < EXPECTED_CELLS) return false;
+    var v = data.verification || {};
+    return v.dpm_all_required_memory_recalls_correct === true &&
+           v.independent_dpm_stores_reproduced_request_memory_output_and_tokens === true;
   }
 
   fetch('./assets/benchmarks.json')
@@ -246,10 +353,20 @@
     })
     .then(function (data) {
       renderEnvironment(data);
+      renderSummary(data);
       renderCells(data);
       renderChecks(data);
       var banner = document.getElementById('data-state');
-      if (banner && hasRun(data)) banner.hidden = true;
+      if (banner && hasCompleteRun(data)) {
+        banner.hidden = true;
+      } else if (banner && Object.keys(data.summary_by_cell || {}).length) {
+        // Partial data is shown, but not as a published result.
+        banner.querySelector('p').innerHTML =
+          '<b>This receipt is partial or did not pass.</b> Figures below are rendered ' +
+          'from it, but it is not a complete published run: a full run carries ' +
+          EXPECTED_CELLS + ' checkpoints, <code>status: passed</code>, and DPM recall ' +
+          'and independent-store reproduction both true.';
+      }
     })
     .catch(function (err) {
       cellsEl.innerHTML = '<p class="bench-empty">Could not load ' +

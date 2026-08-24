@@ -27,17 +27,17 @@
       <span class="brand-text">Google for Developers</span>
     </a>
     <nav class="header-tabs" aria-label="Section">
-      <a href="#">Products</a>
+      <span class="tab-static">Products</span>
       <a class="active" href="./index.html">Google AI Edge</a>
-      <a href="#">Solutions</a>
-      <a href="#">Community</a>
+      <span class="tab-static">Solutions</span>
+      <span class="tab-static">Community</span>
     </nav>
     <div class="header-actions">
 
       <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark mode">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.39 5.39 0 0 1 12 3z"/></svg>
       </button>
-      <a class="btn-signin" href="#">Sign in</a>
+      <span class="btn-signin static">Sign in</span>
     </div>
   </div>
 </header>
@@ -68,10 +68,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
         </button>
         <div class="nav-group-items">
-          <a class="nav-item sub" href="#">Installation</a>
-          <a class="nav-item sub" href="#">Usage</a>
-          <a class="nav-item sub" href="#">Configuration</a>
-          <a class="nav-item sub" href="#">Model management</a>
+          <span class="nav-item static">Installation</span>
+          <span class="nav-item static">Usage</span>
+          <span class="nav-item static">Configuration</span>
+          <span class="nav-item static">Model management</span>
         </div>
       </div>
 
@@ -80,23 +80,23 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
         </button>
         <div class="nav-group-items">
-          <a class="nav-item sub" href="#">Python</a>
-          <a class="nav-item sub" href="#">Kotlin</a>
-          <a class="nav-item sub" href="#">Swift</a>
-          <a class="nav-item sub" href="#">Web JavaScript</a>
-          <a class="nav-item sub" href="#">Cross-platform C++</a>
+          <span class="nav-item static">Python</span>
+          <span class="nav-item static">Kotlin</span>
+          <span class="nav-item static">Swift</span>
+          <span class="nav-item static">Web JavaScript</span>
+          <span class="nav-item static">Cross-platform C++</span>
         </div>
       </div>
 
-      <a class="nav-item" href="#">Models</a>
-      <a class="nav-item" href="#">Tutorials</a>
+      <span class="nav-item static">Models</span>
+      <span class="nav-item static">Tutorials</span>
     </nav>
   </aside>
 
   <main id="content" class="content">
 
     <nav class="breadcrumb" aria-label="Breadcrumb">
-      <a href="#">Home</a><span>›</span><a href="#">Products</a><span>›</span><a href="#">Google AI Edge</a><span>›</span><a href="./index.html">LiteRT-LM</a><span>›</span><span>Benchmarks</span>
+      <span>Home</span><span>›</span><span>Products</span><span>›</span><span>Google AI Edge</span><span>›</span><a href="./index.html">LiteRT-LM</a><span>›</span><span>Benchmarks</span>
     </nav>
 
     <h1>Benchmarks</h1>
@@ -112,25 +112,16 @@
       emits. Nothing here should be read as a measured result until it does.</p>
     </div>
 
-    <div class="callout note">
-      <div class="callout-title">What the published run found</div>
-      <p>The figures below come from a 602-second Gemma-4-E2B CPU run. Two results carry most of the meaning, and
-      they point in opposite directions.</p>
-      <p><b>DPM's own bookkeeping is close to free.</b> Holding full replay constant, durable DPM lands within
-      about ±25&nbsp;ms of direct full replay, and on three of six checkpoints it is <em>faster</em>. The
-      reduction, durable logging, catalog publication and receipt work is not what costs. What costs is the fresh
-      full-replay strategy against stock's resident incremental session, which reuses its KV cache — that gap
-      runs from 1.0× at one fact to roughly 9× at eight.</p>
-      <p><b>Stock was faster and less correct.</b> Across the same journeys stock incremental returned the
-      required fact on 75% of its recall checkpoints; DPM returned it on all of them, and reproduced the exact
-      request, structured memory, output bytes and processed token IDs in independent stores. A latency
-      comparison between an arm that remembers and an arm that sometimes does not is not a like-for-like
-      comparison, which is why the assertions are published alongside the timings.</p>
-      <p>Read the millisecond figures as a within-run comparison between arms, not as a portable performance
-      number. The receipt pins the model artifact by hash and both source revisions by commit, but its host
-      record identifies only the platform (<code>macOS-26.5.1-arm64</code>) and a logical CPU count of 18 — not
-      the processor generation, clock behaviour, or thermal profile. Ratios between the three arms on one machine
-      carry over; the absolute latencies do not.</p>
+    <div class="callout note" id="runSummary" hidden>
+      <div class="callout-title">What this run found</div>
+      <p id="sumIntro"></p>
+      <p><b>DPM's own bookkeeping is close to free.</b> <span id="sumBookkeeping"></span> The reduction, durable
+      logging, catalog publication and receipt work is not what costs. What costs is the fresh full-replay
+      strategy against stock's resident incremental session, which reuses its KV cache.</p>
+      <p><b>The arms did not always do the same job.</b> <span id="sumRecall"></span> A latency comparison
+      between an arm that remembers and an arm that does not is not like-for-like, which is why the per-checkpoint
+      cards state their recall outcome and the assertions are published alongside the timings.</p>
+      <p id="sumHost"></p>
     </div>
 
     <h2 id="arms">Three arms, not two</h2>
