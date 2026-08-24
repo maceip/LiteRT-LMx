@@ -223,6 +223,23 @@ def metric(
   return values
 
 
+def boolean_rate(
+    grouped: dict[str, list[dict[str, Any]]], cell_id: str, field: str
+) -> dict[str, float | int]:
+  values = [sample.get(field) for sample in grouped[cell_id]]
+  require(
+      values and all(isinstance(value, bool) for value in values),
+      f"{cell_id} sample has no boolean {field}.",
+  )
+  successes = sum(bool(value) for value in values)
+  return {
+      "samples": len(values),
+      "successes": successes,
+      "failures": len(values) - successes,
+      "success_rate": successes / len(values),
+  }
+
+
 def measured_workload_cells(workload: dict[str, Any]) -> set[str]:
   cells: set[str] = set()
   scenarios = workload.get("scenarios")
@@ -317,9 +334,9 @@ def validate_stock_receipt(
   verification = receipt.get("verification")
   require(
       isinstance(verification, dict)
-      and verification.get("all_required_memory_recalls_correct") is True
+      and isinstance(verification.get("all_required_memory_recalls_correct"), bool)
       and verification.get("ordinary_stateful_incremental_session") is True,
-      "Stock probe failed memory recall or did not use an incremental session.",
+      "Stock probe omitted recall outcomes or did not use an incremental session.",
   )
   samples = receipt.get("samples")
   require(isinstance(samples, list) and samples, "Stock receipt has no samples.")
@@ -334,6 +351,7 @@ def validate_cross_arm_tokens(
 ) -> dict[str, Any]:
   stripped_sequences: set[tuple[int, ...]] = set()
   compared = 0
+  content_token_mismatches = 0
   skipped_for_output_difference = 0
   for cell_id, samples in stock_grouped.items():
     for sample in samples:
@@ -351,18 +369,19 @@ def validate_cross_arm_tokens(
       )
       normalized_stock, stock_stop = strip_terminal_stop(stock_ids, stop_sequences)
       normalized_dpm, dpm_stop = strip_terminal_stop(dpm_ids, stop_sequences)
-      require(
-          normalized_stock == normalized_dpm,
-          f"Content token IDs differ between stock and DPM for {cell_id}.",
-      )
+      if normalized_stock != normalized_dpm:
+        content_token_mismatches += 1
       if stock_stop:
         stripped_sequences.add(tuple(stock_stop))
       if dpm_stop:
         stripped_sequences.add(tuple(dpm_stop))
       compared += 1
   return {
-      "all_content_token_ids_equal_for_exact_output_samples_after_terminal_stop_normalization": True,
+      "all_content_token_ids_equal_for_exact_output_samples_after_terminal_stop_normalization": (
+          content_token_mismatches == 0
+      ),
       "compared_exact_output_stock_samples": compared,
+      "content_token_mismatches": content_token_mismatches,
       "token_comparison_skipped_for_output_difference": (
           skipped_for_output_difference
       ),
@@ -411,6 +430,14 @@ def build_cell_summary(
                 "full_replay_exact_token_ids"
             ],
             "durable_log_bytes": first["durable_log_bytes"],
+        },
+        "stock_outcomes": {
+            "required_recall_correct": boolean_rate(
+                stock_grouped, cell_id, "required_recall_correct"
+            ),
+            "exact_output_bytes_equal_dpm": boolean_rate(
+                stock_grouped, cell_id, "output_bytes_equal_dpm_workload"
+            ),
         },
         "turn_latency_ms": {
             "stock_incremental": stock_turn,
@@ -739,7 +766,7 @@ def main() -> int:
             "same_unchanged_model": True,
             "same_calibrated_current_turn_bytes": True,
             "same_exact_current_turn_input_bytes": True,
-            "same_required_recall_value": True,
+            "same_required_recall_question_and_expected_value": True,
             "exact_measured_output_bytes_required_to_match": False,
             "unmeasured_stock_filler_output_divergences": stock_receipt[
                 "measurement"
@@ -781,9 +808,14 @@ def main() -> int:
             "logical_cpu_count": os.cpu_count(),
         },
         "verification": {
-            "all_required_memory_recalls_correct": True,
             "unique_decision_outputs": sorted(output_hashes),
-            "all_required_memory_recalls_correct": True,
+            "dpm_all_required_memory_recalls_correct": True,
+            "stock_all_required_memory_recalls_correct": stock_receipt[
+                "verification"
+            ]["all_required_memory_recalls_correct"],
+            "stock_required_memory_recall_success_rate": stock_receipt[
+                "verification"
+            ]["required_memory_recall_success_rate"],
             "independent_dpm_stores_reproduced_request_memory_output_and_tokens": (
                 not args.quick_smoke
             ),

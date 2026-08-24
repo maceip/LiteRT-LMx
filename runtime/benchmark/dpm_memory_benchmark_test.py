@@ -48,7 +48,7 @@ class DPMMemoryBenchmarkHelpersTest(unittest.TestCase):
         result["terminal_stop_sequences_removed_when_present"], [[106]]
     )
 
-  def test_cross_arm_tokens_rejects_content_difference(self) -> None:
+  def test_cross_arm_tokens_records_content_difference(self) -> None:
     grouped = {
         "recall": [
             {
@@ -58,8 +58,13 @@ class DPMMemoryBenchmarkHelpersTest(unittest.TestCase):
             }
         ]
     }
-    with self.assertRaisesRegex(benchmark.BenchmarkFailure, "Content token"):
-      benchmark.validate_cross_arm_tokens(grouped, [[106]])
+    result = benchmark.validate_cross_arm_tokens(grouped, [[106]])
+    self.assertFalse(
+        result[
+            "all_content_token_ids_equal_for_exact_output_samples_after_terminal_stop_normalization"
+        ]
+    )
+    self.assertEqual(result["content_token_mismatches"], 1)
 
 
 if __name__ == "__main__":

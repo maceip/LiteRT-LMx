@@ -274,16 +274,16 @@ absl::Status RunMemoryWorkload(Engine* engine, Backend backend,
           warmup_session.get(),
           warmup_turn["canonical_agent_input"].get<std::string>(),
           max_output_tokens));
-  if (warmup.output != warmup_turn["expected_output"].get<std::string>()) {
-    return absl::DataLossError(
-        "Stock warmup output differs from the DPM-calibrated output.");
-  }
 
   nlohmann::ordered_json samples = nlohmann::ordered_json::array();
   const MonotonicClock::time_point measurement_start = MonotonicClock::now();
   int completed_cycles = 0;
   uint64_t validated_turns = 0;
   uint64_t unmeasured_output_divergences = 0;
+  uint64_t measured_output_matches = 0;
+  uint64_t measured_output_divergences = 0;
+  uint64_t required_recall_checks = 0;
+  uint64_t required_recall_failures = 0;
   do {
     for (const nlohmann::ordered_json& scenario : workload["scenarios"]) {
       if (!scenario.is_object() || !scenario.contains("id") ||
@@ -346,10 +346,14 @@ absl::Status RunMemoryWorkload(Engine* engine, Backend backend,
             !turn["require_anchor_recall"].get<bool>() ||
             TrimAsciiWhitespace(execution.output) ==
                 TrimAsciiWhitespace(turn["expected_output"].get<std::string>());
-        if (!required_recall_correct) {
-          return absl::DataLossError(absl::StrCat(
-              "Stock incremental memory recall was incorrect at measured cell ",
-              turn["measure_cell_id"].get<std::string>(), "."));
+        if (output_matches_dpm) {
+          ++measured_output_matches;
+        } else {
+          ++measured_output_divergences;
+        }
+        if (turn["require_anchor_recall"].get<bool>()) {
+          ++required_recall_checks;
+          if (!required_recall_correct) ++required_recall_failures;
         }
         nlohmann::ordered_json sample = {
             {"cell_id", turn["measure_cell_id"]},
@@ -404,6 +408,10 @@ absl::Status RunMemoryWorkload(Engine* engine, Backend backend,
            {"completed_cycles", completed_cycles},
            {"validated_turns", validated_turns},
            {"unmeasured_output_divergences", unmeasured_output_divergences},
+           {"measured_output_matches", measured_output_matches},
+           {"measured_output_divergences", measured_output_divergences},
+           {"required_recall_checks", required_recall_checks},
+           {"required_recall_failures", required_recall_failures},
        }},
       {"profile",
        {
@@ -415,7 +423,14 @@ absl::Status RunMemoryWorkload(Engine* engine, Backend backend,
        }},
       {"verification",
        {
-           {"all_required_memory_recalls_correct", true},
+           {"all_required_memory_recalls_correct",
+            required_recall_failures == 0},
+           {"required_memory_recall_success_rate",
+            required_recall_checks == 0
+                ? 1.0
+                : static_cast<double>(required_recall_checks -
+                                      required_recall_failures) /
+                      static_cast<double>(required_recall_checks)},
            {"measured_output_bytes_required_to_match", false},
            {"unmeasured_filler_outputs_required_to_match", false},
            {"ordinary_stateful_incremental_session", true},
