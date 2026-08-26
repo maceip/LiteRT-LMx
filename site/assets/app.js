@@ -36,6 +36,15 @@
     });
   }
   if (scrim) scrim.addEventListener('click', closeNav);
+
+  // Crossing back to the desktop breakpoint removes the hamburger, so a drawer
+  // left open would keep a stale aria-expanded="true" with no control for it.
+  if (window.matchMedia) {
+    var wide = window.matchMedia('(min-width: 861px)');
+    var onWide = function (e) { if (e.matches) closeNav(); };
+    if (wide.addEventListener) wide.addEventListener('change', onWide);
+    else if (wide.addListener) wide.addListener(onWide);
+  }
   document.querySelectorAll('.sidebar a').forEach(function (a) {
     a.addEventListener('click', closeNav);
   });
@@ -136,8 +145,8 @@
             'the identity team. If the portal outage is confirmed, RB-114 describes the manual ' +
             'reset path and the on-call engineer can walk them through it.'),
         chip('different answer', 'bad'),
-        chip('nothing to write up', 'bad'),
-        caption('Same prompt, two different decisions'),
+        chip('guardrail outcome not established', 'bad'),
+        caption('Same request, two different classifications'),
         pause(2600)
       ],
       right: [

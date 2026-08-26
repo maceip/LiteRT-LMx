@@ -103,8 +103,8 @@
       var block = document.createElement('div');
       block.className = 'cell-block';
 
-      // A ratio against an arm that failed the task is not like-for-like, so
-      // the cell says so instead of presenting the number bare.
+      // A ratio against an arm that did not return the required fact is not a
+      // direct comparison, so the cell reports the recall outcome with it.
       var recall = (cell.stock_outcomes || {}).required_recall_correct;
       var stockFailed = recall && typeof recall.success_rate === 'number' &&
                         recall.success_rate < 1;
@@ -112,7 +112,7 @@
       if (typeof lat.dpm_over_stock_median_ratio === 'number') {
         ratioText = stockFailed
           ? '<span class="cell-ratio warned">DPM ' +
-            ratio(lat.dpm_over_stock_median_ratio) + ' stock — not like-for-like</span>'
+            ratio(lat.dpm_over_stock_median_ratio) + ' stock (recall failed)</span>'
           : '<span class="cell-ratio">DPM ' +
             ratio(lat.dpm_over_stock_median_ratio) + ' stock</span>';
       }
@@ -126,9 +126,9 @@
         note.className = 'cell-outcome ' + (stockFailed ? 'bad' : 'good');
         note.textContent = stockFailed
           ? 'Stock returned the required fact on ' + recall.successes + ' of ' +
-            recall.samples + ' samples here (' + Math.round(recall.success_rate * 100) +
-            '%). DPM returned it on all of them, so the timings below are not ' +
-            'measuring the same outcome.'
+            recall.samples + ' samples at this checkpoint (' +
+            Math.round(recall.success_rate * 100) + '%). DPM returned it on all samples. ' +
+            'The arms did not produce the same outcome, so the timings below are not directly comparable.'
           : 'Both arms returned the required fact on all ' + recall.samples + ' samples.';
         block.appendChild(note);
       }
@@ -253,7 +253,7 @@
     var box = document.getElementById('runSummary');
     if (!box) return;
     var title = box.querySelector('.callout-title');
-    if (title) title.textContent = complete ? 'What this run found' : 'What this partial receipt shows';
+    if (title) title.textContent = complete ? 'Published Run' : 'Partial Receipt';
     box.classList.toggle('warn', !complete);
     var cells = data.summary_by_cell || {};
     var ids = Object.keys(cells);
@@ -349,7 +349,18 @@
     });
   }
 
-  var EXPECTED_CELLS = 6;
+  var EXPECTED_SCHEMA = 'litert-lm-vs-litert-lmx-memory-benchmark';
+
+  // The exact set the harness defines as EXPECTED_FULL_CELLS. A count alone
+  // would accept a different six-checkpoint workload as this one.
+  var EXPECTED_CELLS = [
+    'fixed-memory/recall-after-1-turns',
+    'fixed-memory/recall-after-8-turns',
+    'growing-memory/remember-1-facts',
+    'growing-memory/recall-1-facts',
+    'growing-memory/remember-8-facts',
+    'growing-memory/recall-8-facts'
+  ];
 
   var RECALL_OPS = { recall_fixed_memory: true, recall_growing_memory: true };
 
@@ -357,10 +368,18 @@
   // independent-store reproduction as false. Only a complete, passing run of
   // the expected schema clears the measurement-status notice.
   function hasCompleteRun(data) {
+    if (data.schema !== EXPECTED_SCHEMA) return false;
     if (data.format_version !== 1) return false;
     if (data.status !== 'passed') return false;
     if ((data.measurement || {}).quick_smoke === true) return false;
-    if (Object.keys(data.summary_by_cell || {}).length < EXPECTED_CELLS) return false;
+    // The harness compares cell sets for equality, so a receipt carrying the
+    // six expected IDs plus extras is a different workload, not this one.
+    var present = Object.keys(data.summary_by_cell || {});
+    if (present.length !== EXPECTED_CELLS.length) return false;
+    var hasAll = EXPECTED_CELLS.every(function (id) {
+      return present.indexOf(id) !== -1;
+    });
+    if (!hasAll) return false;
     var v = data.verification || {};
     return v.dpm_all_required_memory_recalls_correct === true &&
            v.independent_dpm_stores_reproduced_request_memory_output_and_tokens === true;
@@ -384,7 +403,7 @@
         banner.querySelector('p').innerHTML =
           '<b>This receipt is partial or did not pass.</b> Figures below are rendered ' +
           'from it, but it is not a complete published run: a full run carries ' +
-          EXPECTED_CELLS + ' checkpoints, <code>status: passed</code>, and DPM recall ' +
+          EXPECTED_CELLS.length + ' named checkpoints, <code>status: passed</code>, and DPM recall ' +
           'and independent-store reproduction both true.';
       }
     })
