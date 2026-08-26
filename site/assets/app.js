@@ -3,13 +3,12 @@
    ------------------------------------------------------------------ */
 (function shell() {
   var root = document.documentElement;
+  // The page opens in light mode. Dark is applied only when the reader has
+  // asked for it here before; the operating system preference does not select
+  // it on a first visit.
   var stored = null;
   try { stored = localStorage.getItem('lmx-theme'); } catch (e) {}
-  if (stored) {
-    root.setAttribute('data-theme', stored);
-  } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-    root.setAttribute('data-theme', 'dark');
-  }
+  root.setAttribute('data-theme', stored === 'dark' ? 'dark' : 'light');
   var toggle = document.getElementById('themeToggle');
   if (toggle) {
     toggle.addEventListener('click', function () {

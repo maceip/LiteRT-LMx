@@ -24,6 +24,11 @@
   --amber: #b06000;
   --amber-bg: #fef7e0;
   --purple: #8430ce;
+  /* Chart series. Both steps cleared the categorical checks (lightness band,
+     chroma floor, CVD separation, normal-vision floor, contrast) against this
+     mode's surface. */
+  --s-stock: #e8710a;
+  --s-lmx: #1a73e8;
   --shadow: 0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15);
   --radius: 8px;
   --header-h: 64px;
@@ -47,6 +52,9 @@ html[data-theme="dark"] {
   --amber: #fdd663;
   --amber-bg: #322a19;
   --purple: #c58af9;
+  /* Re-stepped for the dark surface rather than flipped. */
+  --s-stock: #c87f18;
+  --s-lmx: #5a8ce0;
   --shadow: 0 1px 2px 0 rgba(0,0,0,.6), 0 1px 3px 1px rgba(0,0,0,.3);
 }
 
@@ -130,19 +138,15 @@ code, pre { font-family: var(--font-mono); }
 }
 .nav-item {
   display: block; font-family: var(--font-ui); font-size: 14px;
-  color: var(--fg-2); padding: 8px 24px; border-left: 4px solid transparent;
+  color: var(--fg-2); padding: 8px 24px;
 }
 .nav-item:hover { background: var(--bg-sub); color: var(--fg); text-decoration: none; }
 .nav-item.sub { padding-left: 40px; font-size: 13.5px; }
-.nav-item.current {
-  color: var(--blue); font-weight: 500;
-  background: var(--blue-bg); border-left-color: var(--blue);
-}
+.nav-item.current { color: var(--blue); font-weight: 500; background: var(--blue-bg); }
 .nav-group-title {
   width: 100%; text-align: left; background: none; border: 0; cursor: pointer;
   font-family: var(--font-ui); font-size: 14px; color: var(--fg-2);
   padding: 8px 24px; display: flex; align-items: center; justify-content: space-between;
-  border-left: 4px solid transparent;
 }
 .nav-group-title:hover { background: var(--bg-sub); color: var(--fg); }
 .nav-group-title svg { width: 18px; height: 18px; fill: currentColor; transition: transform .18s; }
@@ -178,18 +182,16 @@ pre {
 pre code { background: none; padding: 0; font-size: inherit; }
 
 .callout {
-  border-left: 4px solid var(--blue); background: var(--bg-sub);
-  padding: 16px 20px; border-radius: 0 var(--radius) var(--radius) 0;
+  border: 1px solid var(--line); background: var(--bg-sub);
+  padding: 16px 20px; border-radius: var(--radius);
   margin: 24px 0;
 }
 .callout p:last-child { margin: 0; }
 .callout-title {
   font-family: var(--font-ui); font-weight: 500; font-size: 14px;
-  text-transform: uppercase; letter-spacing: .6px; color: var(--blue);
-  margin-bottom: 6px;
+  color: var(--fg); margin-bottom: 6px;
 }
-.callout.warn { border-left-color: var(--amber); }
-.callout.warn .callout-title { color: var(--amber); }
+.callout.warn { background: var(--amber-bg); border-color: var(--amber-bg); }
 
 .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 24px 0 8px; }
 .config-card {
@@ -312,8 +314,7 @@ pre code { background: none; padding: 0; font-size: inherit; }
 .chip.info { background: var(--blue-bg); color: var(--blue); }
 
 .takeaway {
-  border: 1px solid var(--line); border-left: 4px solid var(--blue);
-  border-radius: 0 var(--radius) var(--radius) 0;
+  border: 1px solid var(--line); border-radius: var(--radius);
   padding: 20px 24px; margin: 32px 0 72px; background: var(--bg);
   max-width: 860px;
 }
@@ -347,12 +348,9 @@ pre code { background: none; padding: 0; font-size: inherit; }
   font-family: var(--font-ui); font-weight: 500; font-size: 12px;
   text-transform: uppercase; letter-spacing: .8px; color: var(--fg-2); margin-bottom: 10px;
 }
-.toc a {
-  display: block; padding: 5px 0 5px 12px; color: var(--fg-2);
-  border-left: 2px solid var(--line-2); line-height: 1.4;
-}
+.toc a { display: block; padding: 5px 0; color: var(--fg-2); line-height: 1.4; }
 .toc a:hover { color: var(--fg); text-decoration: none; }
-.toc a.active { color: var(--blue); border-left-color: var(--blue); font-weight: 500; }
+.toc a.active { color: var(--blue); font-weight: 500; }
 
 .scrim {
   display: none; position: fixed; inset: var(--header-h) 0 0; z-index: 30;
@@ -411,6 +409,72 @@ pre code { background: none; padding: 0; font-size: inherit; }
 
 
 /* ---------------- benchmarks page ---------------- */
+/* ---------------- latency charts ---------------- */
+.chart-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 20px; margin: 24px 0 12px;
+}
+.chart-card {
+  border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px 16px 12px; background: var(--bg); min-width: 0;
+}
+.chart-title {
+  font-family: var(--font-ui); font-weight: 500; font-size: 15px;
+  color: var(--fg); margin: 0 0 2px;
+}
+.chart-sub { font-size: 12.5px; color: var(--fg-2); margin: 0 0 8px; }
+.chart-card svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart-grid-line { stroke: var(--line-2); stroke-width: 1; }
+.chart-axis { stroke: var(--line); stroke-width: 1; }
+.chart-tick {
+  font-family: var(--font-ui); font-size: 11.5px; fill: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.chart-tick.x { text-anchor: middle; }
+.chart-tick.y { text-anchor: end; }
+.chart-axis-name { font-family: var(--font-ui); font-size: 11.5px; fill: var(--fg-2); text-anchor: middle; }
+.chart-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chart-line.stock { stroke: var(--s-stock); }
+.chart-line.lmx { stroke: var(--s-lmx); }
+.chart-dot { stroke: var(--bg); stroke-width: 2; }
+.chart-dot.stock { fill: var(--s-stock); }
+.chart-dot.lmx { fill: var(--s-lmx); }
+/* Hollow marker: this configuration did not return the required fact here, so
+   its latency is not a like-for-like comparison. */
+.chart-dot.unmatched { fill: var(--bg); }
+.chart-dot.unmatched.stock { stroke: var(--s-stock); }
+.chart-dot.unmatched.lmx { stroke: var(--s-lmx); }
+.chart-endlabel {
+  font-family: var(--font-ui); font-size: 11.5px; font-weight: 500; fill: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+.chart-hit { fill: transparent; cursor: default; }
+.chart-crosshair { stroke: var(--fg-3); stroke-width: 1; opacity: 0; }
+.chart-card.hovered .chart-crosshair { opacity: .5; }
+.chart-legend {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 16px 0 0;
+  font-family: var(--font-ui); font-size: 13px; color: var(--fg-2);
+}
+.chart-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.chart-legend i { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.chart-legend i.stock { background: var(--s-stock); }
+.chart-legend i.lmx { background: var(--s-lmx); }
+.chart-tip {
+  position: fixed; z-index: 60; pointer-events: none; opacity: 0;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: var(--shadow); padding: 8px 10px; font-size: 12.5px;
+  font-family: var(--font-ui); color: var(--fg); max-width: 260px;
+}
+.chart-tip.show { opacity: 1; }
+.chart-tip b { font-family: var(--font-mono); font-weight: 500; }
+.chart-tip .tip-head { color: var(--fg-2); margin-bottom: 4px; }
+.chart-tip .tip-row { display: flex; align-items: center; gap: 7px; }
+.chart-tip .tip-row i { width: 10px; height: 3px; border-radius: 2px; flex: none; }
+.chart-tip .tip-row i.stock { background: var(--s-stock); }
+.chart-tip .tip-row i.lmx { background: var(--s-lmx); }
+.chart-tip .tip-note { color: var(--fg-2); margin-top: 5px; font-size: 12px; }
+.chart-foot { font-size: 12.5px; color: var(--fg-2); margin: 10px 0 0; }
+
 .bench-env {
   font-family: var(--font-mono); font-size: 12px; color: var(--fg-3);
   margin: 24px 0 12px;
@@ -521,8 +585,7 @@ html[data-theme="dark"] .product-banner { background: #1b1c1d; border-bottom: 1p
 }
 
 .onthispage {
-  border-left: 4px solid var(--blue); padding: 4px 0 4px 16px;
-  margin: 24px 0 28px; font-size: 15px;
+  padding: 4px 0; margin: 24px 0 28px; font-size: 15px;
 }
 .onthispage summary {
   font-family: var(--font-ui); font-weight: 500; color: var(--fg);

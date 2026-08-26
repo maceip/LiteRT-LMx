@@ -105,17 +105,18 @@
 
     <details class="onthispage" open>
       <summary>On this page</summary>
-      <a href="#arms">Comparison Arms</a>
-      <a href="#journeys">Memory Journeys</a>
-      <a href="#checks">Verification and Fairness Controls</a>
+      <a href="#latency">Latency Comparison</a>
+      <a href="#configs">What Is Compared</a>
+      <a href="#scenarios">Test Scenarios</a>
+      <a href="#checks">Verification Checks</a>
       <a href="#reproduce">Run the Benchmark</a>
       <a href="#timing">Timing Method</a>
       <a href="#next">Next Steps</a>
     </details>
 
     <p class="lede">This benchmark measures the product behavior DPM adds: remembering structured facts durably
-    and recalling them as a conversation and its memory grow. The primary measurement is a small user journey,
-    not process startup and not a synthetic token throughput suite.</p>
+    and recalling them as a conversation and its memory grow. The primary measurement is a short user
+    scenario, not process startup and not a synthetic token throughput suite.</p>
 
     <div class="callout warn" id="data-state">
       <div class="callout-title">Measurement Status</div>
@@ -124,57 +125,57 @@
       emits. Nothing here should be read as a measured result until it does.</p>
     </div>
 
-    <div class="callout note" id="runSummary" hidden>
-      <div class="callout-title">Published Run</div>
-      <p id="sumIntro"></p>
-      <p><b>DPM bookkeeping overhead.</b> <span id="sumBookkeeping"></span> Deterministic reduction, durable
-      logging, catalog publication and receipt work account for a small share of the difference. The larger
-      contributor is the fresh full-replay strategy, measured against a resident incremental session that reuses
-      its KV cache.</p>
-      <p><b>Recall outcomes.</b> <span id="sumRecall"></span> Latency is comparable only where both arms
-      returned the required fact, so each checkpoint states its recall outcome and the verification claims are
-      published alongside the timings.</p>
-      <p id="sumHost"></p>
-    </div>
+    <h2 id="latency">Latency Comparison</h2>
+    <p>Each chart plots the median time for one turn as the conversation or the stored memory grows: unmodified
+    LiteRT-LM against LiteRT-LMx running the same model. All three share one vertical scale, so they can be read
+    against each other. Read the milliseconds as a comparison within this run on one machine, not as a portable
+    performance number.</p>
 
-    <h2 id="arms">Comparison Arms</h2>
-    <p>A two-arm comparison would attribute all replay cost to the memory library. The harness adds a third arm
-    so the two costs can be measured separately. The following table lists the arms:</p>
+    <div id="latencyCharts"></div>
+    <div id="chartTable"></div>
+
+    <p>LiteRT-LMx is slower per turn because it rebuilds the turn from its durable memory instead of continuing a
+    resident session that still holds its cache. The next section separates that replay cost from the cost of the
+    durable memory work itself.</p>
+
+    <h2 id="configs">What Is Compared</h2>
+    <p>Comparing only the two products would charge the whole difference to the memory layer. The harness runs a
+    third configuration so the two costs can be measured separately. The following table lists them:</p>
 
     <table class="api-table">
-      <thead><tr><th>Arm</th><th>What it runs</th></tr></thead>
+      <thead><tr><th>Configuration</th><th>What it runs</th></tr></thead>
       <tbody>
-        <tr><td><b>Stock incremental</b></td><td>Pinned unmodified LiteRT-LM. One resident engine and one ordinary stateful session per journey; only the current calibrated turn is prefilled, so prior state stays in the session's KV cache.</td></tr>
-        <tr><td><b>Direct full replay</b></td><td>LiteRT-LMx engine, fresh session, executing the exact physical request captured at the DPM-to-engine boundary — same replay work, but no reducer, log, catalog, or receipt.</td></tr>
-        <tr><td><b>Durable DPM</b></td><td>The production <code>DPMEngine::RunTurn</code> path: deterministic reduction, durable event logging, authenticated winner publication, inference, and a committed receipt.</td></tr>
+        <tr><td><b>LiteRT-LM</b></td><td>Pinned unmodified LiteRT-LM. One resident engine and one ordinary stateful session per scenario; only the current calibrated turn is prefilled, so prior state stays in the session's cache.</td></tr>
+        <tr><td><b>LiteRT-LMx, no durable memory</b></td><td>LiteRT-LMx engine, fresh session, executing the exact request captured at the memory-to-engine boundary — the same replay work, but no reducer, log, catalog, or receipt.</td></tr>
+        <tr><td><b>LiteRT-LMx, durable memory</b></td><td>The production <code>DPMEngine::RunTurn</code> path: deterministic reduction, durable event logging, authenticated winner publication, inference, and a committed receipt.</td></tr>
       </tbody>
     </table>
 
-    <p>This separation supports two independent measurements: the cost of the fresh full-replay strategy against
-    ordinary resident incremental inference, and, with replay held constant, the additional cost of DPM's
+    <p>That separation supports two independent measurements: the cost of rebuilding a turn from durable memory
+    against ordinary resident incremental inference, and, with the rebuild held constant, the added cost of the
     reduction, durability, authentication and receipt work.</p>
 
-    <h2 id="journeys">Memory Journeys</h2>
-    <p>Two journeys repeat across six checkpoints. One remembers <code>benchmark.anchor</code> and recalls it
+    <h2 id="scenarios">Test Scenarios</h2>
+    <p>Two scenarios repeat across six checkpoints. One stores <code>benchmark.anchor</code> and recalls it
     immediately and again after eight committed turns, with structured memory byte-identical throughout. The
-    other grows structured memory from one fact to eight, measuring the remember and the recall turn at each
+    other grows structured memory from one fact to eight, measuring the store turn and the recall turn at each
     end.</p>
-    <p>The acceptance criterion applies to DPM only: it must return the required fact at every recall
+    <p>The pass condition applies to LiteRT-LMx only: it must return the required fact at every recall
     checkpoint and reproduce the exact request, structured memory, output bytes and processed token IDs in
-    independent stores. Stock recall is not a pass condition. The harness requires only that the stock outcome is
-    recorded, so a run in which the stock arm fails a recall still passes and publishes that outcome. Engine
+    independent stores. LiteRT-LM recall is not a pass condition. The harness requires only that its outcome is
+    recorded, so a run in which LiteRT-LM misses a recall still passes and records that outcome. Engine
     initialization and warmup are recorded but excluded from every primary metric.</p>
 
     <p class="bench-env" id="benchEnv">environment not recorded</p>
     <div id="cellRows"></div>
 
-    <h2 id="checks">Verification and Fairness Controls</h2>
-    <p>The receipt carries pass/fail claims alongside the timings. Timings are meaningful only for a run whose
+    <h2 id="checks">Verification Checks</h2>
+    <p>The receipt carries pass/fail results alongside the timings. Timings are meaningful only for a run whose
     fairness controls held.</p>
     <div id="checkRows"></div>
 
     <h2 id="reproduce">Run the Benchmark</h2>
-    <p>The stock arm compiles against a pinned upstream revision in a disposable checkout, and the builder
+    <p>The LiteRT-LM side compiles from a pinned upstream revision in a disposable checkout, and the builder
     refuses tracked changes before and after the build:</p>
 
     <pre><code>git worktree add --detach /tmp/litert-lm-stock \
@@ -201,9 +202,9 @@ python3 runtime/benchmark/dpm_memory_benchmark.py \
   --max_output_tokens=16 --duration_seconds=600 \
   --output=/tmp/litert-lm-vs-lmx-memory-10m.json</code></pre>
 
-    <p>By default 80% of the window goes to the paired direct/DPM probe and the remainder to stock incremental.
-    The runner finishes whole journeys, so measured time can slightly exceed the target. <code>--quick_smoke</code> is a
-    <em>separate</em> preflight, not a warm-up for the real run: it executes one reduced journey cycle per probe
+    <p>By default 80% of the window goes to the paired LiteRT-LMx probes and the remainder to LiteRT-LM.
+    The runner finishes whole scenarios, so measured time can slightly exceed the target. <code>--quick_smoke</code> is a
+    <em>separate</em> preflight, not a warm-up for the real run: it executes one reduced scenario cycle per probe
     and stops, so its receipt omits the eight-turn checkpoints and records independent-store reproduction as
     false. Use it to verify the build and configuration, then discard its receipt.</p>
 
@@ -216,9 +217,9 @@ python3 runtime/benchmark/dpm_memory_benchmark.py \
     <h2 id="timing">Timing Method</h2>
     <p>LiteRT-LM exposes benchmark-related timing machinery. Its benchmark-control profile can truncate or pad
     prefill input, force a decode count, and continue past an ordinary stop token, and DPM rejects an engine
-    configured with that profile. Enabling it would change the memory journey being compared. The probes instead
+    configured with that profile. Enabling it would change the scenario being compared. The probes instead
     time ordinary runtime boundaries directly with a monotonic clock: session creation,
-    <code>RunPrefill</code>, <code>RunDecode</code>, direct full replay, and <code>DPMEngine::RunTurn</code>.</p>
+    <code>RunPrefill</code>, <code>RunDecode</code>, the replay-only path, and <code>DPMEngine::RunTurn</code>.</p>
 
     <h2 id="next">Next Steps</h2>
     <div class="card-row">
